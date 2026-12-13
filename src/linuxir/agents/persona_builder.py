@@ -51,8 +51,8 @@ def _earliest(f: Finding) -> tuple[tuple[int, ...], str] | None:
 
 def build_timeline(result) -> str:
     out = ["# Timeline (reconstructed)\n",
-           "_Times scraped from the tool output each finding cites; normalized for ordering "
-           "within the case. Precise timestamps are in the cited output of each finding._\n"]
+           ("_Times scraped from the tool output each finding cites; normalized for ordering "
+           "within the case. Precise timestamps are in the cited output of each finding._\n")]
     dated, undated = [], []
     for f in result.confirmed_findings:
         e = _earliest(f)

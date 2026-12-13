@@ -125,18 +125,18 @@ class Coordinator:
         roots = ", ".join(str(p) for p in self.case.evidence_scope)
         plan: list[tuple[Any, str]] = [
             (make_disk_agent(),
-             f"Evidence is mounted at: {roots}. Find all host-based persistence and "
-             "on-disk attacker artifacts, then record findings."),
+             (f"Evidence is mounted at: {roots}. Find all host-based persistence and "
+             "on-disk attacker artifacts, then record findings.")),
             (make_log_agent(),
-             f"Evidence is mounted at: {roots}. Reconstruct the intrusion timeline from "
+             (f"Evidence is mounted at: {roots}. Reconstruct the intrusion timeline from "
              "auth.log and the users' .bash_history; correlate source IPs to commands; "
-             "record findings."),
+             "record findings.")),
         ]
         mem = self._find_by_ext(_MEMORY_EXT)
         if mem:
             plan.append((make_memory_agent(),
-                         f"A memory image is available at {mem}. Analyze it for injected "
-                         "code, suspicious processes, and live connections; record findings."))
+                         (f"A memory image is available at {mem}. Analyze it for injected "
+                         "code, suspicious processes, and live connections; record findings.")))
         pcap = self._find_by_ext(_PCAP_EXT)
         from ..adapters.discover import discover as _discover
         zeek = bool(_discover(self.case.evidence_scope, ("conn.json",)))
@@ -147,11 +147,11 @@ class Coordinator:
             if zeek:
                 src.append("Zeek JSON logs (conn/http/dns/files)")
             plan.append((make_network_agent(),
-                         f"Network telemetry is available ({' and '.join(src)}). Identify "
+                         (f"Network telemetry is available ({' and '.join(src)}). Identify "
                          "attacker/external IPs, C2 beaconing, data exfiltration, and "
                          "transferred-file hash IOCs; use the zeek_* tools for the JSON "
                          "logs (zeek_conn_summary with focus_ip to trace a suspect IP). "
-                         "Record findings."))
+                         "Record findings.")))
         return plan
 
     def _run_one_specialist(self, agent: Any, task: str) -> tuple[AgentResult, list]:

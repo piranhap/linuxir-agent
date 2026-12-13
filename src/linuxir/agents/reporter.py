@@ -280,7 +280,6 @@ def build_compromise_answers(result) -> str:
     # 11 malware
     mal_iocs = [m for m in (expert.ioc_matches if expert else []) if m.kind == "hash"
                 and m.verdict == "malicious"]
-    mw = cats["privilege_escalation"]  # hydra etc. surface here; reuse keyword hits
     mw_titles = sorted({f.title for f in confirmed if "malware" in f.title.lower()
                         or "hydra" in f.title.lower() or "implant" in f.title.lower()})
     if mal_iocs:
@@ -353,8 +352,8 @@ def build_recommendations(result) -> str:
         out.append("- No category-specific actions; preserve evidence and continue triage.")
     out.append("\n## Hardening (general)\n")
     out += [
-        "- Centralize logging off-host (anti-forensics resistance) and monitor for the "
-        "recovered IOCs/TTPs.",
+        ("- Centralize logging off-host (anti-forensics resistance) and monitor for the "
+        "recovered IOCs/TTPs."),
         "- Baseline cron, systemd units, authorized_keys, and setuid files; alert on drift.",
         "- Restrict outbound egress and inspect for the C2 / exfil destinations in [[ioc-ttp]].",
         "- Re-image hosts where persistence or root-level compromise is confirmed.",

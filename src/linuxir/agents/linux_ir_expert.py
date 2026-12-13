@@ -102,7 +102,7 @@ def _narrate(ask: Ask, findings: list[Finding], matches: list[intel.IntelResult]
     try:
         text = ask(_EXPERT_SYSTEM, prompt).strip()
         return text or "(no narrative produced)"
-    except Exception as e:  # narrative is best-effort; enrichment still stands
+    except Exception as e:  # noqa: BLE001 — narrative is best-effort; enrichment still stands
         return f"(narrative unavailable: {str(e)[:80]})"
 
 

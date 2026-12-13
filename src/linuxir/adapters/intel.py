@@ -93,7 +93,7 @@ def _external_ip(ip: str) -> IntelResult | None:
         score = r.json().get("data", {}).get("abuseConfidenceScore", 0)
         verdict = "malicious" if score >= 50 else "suspicious" if score >= 10 else "benign"
         return IntelResult(ip, "ip", verdict, ["abuseipdb"], f"abuse confidence {score}%")
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         return IntelResult(ip, "ip", "unknown", ["abuseipdb-error"], str(e)[:80])
 
 
@@ -124,7 +124,7 @@ def _external_hash(h: str) -> IntelResult | None:
             sig = (data.get("data") or [{}])[0].get("signature") or "listed"
             return IntelResult(h, "hash", "malicious", ["malwarebazaar"], f"MalwareBazaar: {sig}")
         return IntelResult(h, "hash", "unknown", ["malwarebazaar"], "not in MalwareBazaar")
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         return IntelResult(h, "hash", "unknown", ["malwarebazaar-error"], str(e)[:80])
 
 

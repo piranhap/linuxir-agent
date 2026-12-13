@@ -12,6 +12,7 @@ the gateway's ConstraintEnforcer has already validated any model-supplied path.
 
 from __future__ import annotations
 
+import itertools
 import re
 from pathlib import Path
 
@@ -217,17 +218,17 @@ def find_gaps(roots: list[Path], gap_minutes: int = 60, anomaly_factor: int = 4,
         if not stamped:
             notes.append(f"{f}: no timestamped lines (empty or non-standard format)")
             continue
-        deltas = [d for (k1, _), (k2, _) in zip(stamped, stamped[1:])
+        deltas = [d for (k1, _), (k2, _) in itertools.pairwise(stamped)
                   if (d := _delta_minutes(k1, k2)) is not None and d >= 0]
         if not deltas:
             continue
         median = max(statistics.median(deltas), 1)
         threshold = max(gap_minutes, anomaly_factor * median)
-        for (k1, l1), (k2, l2) in zip(stamped, stamped[1:]):
+        for (k1, l1), (k2, l2) in itertools.pairwise(stamped):
             mins = _delta_minutes(k1, k2)
             if mins is not None and mins >= threshold:
-                gaps.append((mins, f"{f.name}: {mins} min gap (median cadence "
-                                    f"{int(median)} min) between\n    {l1}\n    {l2}"))
+                gaps.append((mins, (f"{f.name}: {mins} min gap (median cadence "
+                                    f"{int(median)} min) between\n    {l1}\n    {l2}")))
 
     if not gaps and not notes:
         return (f"[no coverage gaps detected — no interval was both >= {gap_minutes} min "

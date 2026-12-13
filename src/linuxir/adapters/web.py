@@ -78,12 +78,12 @@ def parse_access(roots: list[Path], max_lines: int = 5_000_000) -> str:
                     if len(hits) < 80:
                         hits.append(f"  {m['t']} {ip} {m['method']} \"{decoded}\" "
                                     f"-> {m['status']}  [{', '.join(labels)}]")
-                if _SHELL_CALL.search(decoded) and m["status"] == "200":
-                    if len(shell_calls) < 40:
-                        shell_calls.append(f"  {m['t']} {ip} {m['method']} \"{decoded}\" -> 200")
+                if (_SHELL_CALL.search(decoded) and m["status"] == "200"
+                        and len(shell_calls) < 40):
+                    shell_calls.append(f"  {m['t']} {ip} {m['method']} \"{decoded}\" -> 200")
 
-    parts = [f"[web access analysis: {processed} requests across {len(files)} log(s); "
-             f"{sum(attack_by_ip.values())} attack-signature request(s)]",
+    parts = [(f"[web access analysis: {processed} requests across {len(files)} log(s); "
+             f"{sum(attack_by_ip.values())} attack-signature request(s)]"),
              "files: " + ", ".join(str(f) for f in files)]
 
     # Confirmed operators: any IP that successfully invoked a web shell.
