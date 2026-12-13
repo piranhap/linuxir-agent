@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -39,7 +39,7 @@ class JSONLAuditLogger:
         self._lock = threading.Lock()
 
     def _append(self, path: Path, record: dict[str, Any]) -> None:
-        record = {"ts": datetime.now(timezone.utc).isoformat(), **record}
+        record = {"ts": datetime.now(UTC).isoformat(), **record}
         line = json.dumps(record, default=str) + "\n"
         with self._lock:
             path.parent.mkdir(parents=True, exist_ok=True)

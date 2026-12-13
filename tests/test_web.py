@@ -6,7 +6,7 @@ from linuxir.adapters import web
 
 ATTACKER = "103.27.202.91"
 _LOG = "\n".join([
-    f'9.9.9.9 - - [14/Apr/2026:12:00:01 +0000] "GET / HTTP/1.1" 200 100 "-" "Mozilla/5.0"',
+    '9.9.9.9 - - [14/Apr/2026:12:00:01 +0000] "GET / HTTP/1.1" 200 100 "-" "Mozilla/5.0"',
     f'{ATTACKER} - - [14/Apr/2026:18:04:57 +0000] "GET /search.php?q=%27%20UNION%20SELECT%201,2,3-- HTTP/1.1" 403 12 "-" "curl/7.88.1"',
     f'{ATTACKER} - - [14/Apr/2026:19:42:03 +0000] "POST /wp-admin/admin-ajax.php?action=revslider_ajax_action&client_action=update_plugin HTTP/1.1" 200 842 "-" "curl/7.88.1"',
     f'{ATTACKER} - - [14/Apr/2026:19:51:56 +0000] "GET /wp-content/uploads/2026/04/media-cache.php?x=id HTTP/1.1" 200 12 "-" "curl/7.88.1"',

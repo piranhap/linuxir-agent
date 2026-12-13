@@ -110,8 +110,9 @@ def _chat_loop(report_path, args: argparse.Namespace) -> None:
             print("Agent > ", end="", flush=True)
             
             if args.auth == "subscription":
-                from claude_agent_sdk import ClaudeAgentOptions, query, ResultMessage
                 import asyncio
+
+                from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, query
                 
                 async def ask_agent():
                     options_kwargs = {

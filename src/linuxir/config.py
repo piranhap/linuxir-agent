@@ -16,7 +16,7 @@ report writes while still blocking any mutation of evidence.
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
@@ -56,7 +56,7 @@ class CaseConfig:
             d.mkdir(parents=True, exist_ok=True)
 
     @classmethod
-    def from_yaml(cls, path: str | os.PathLike[str]) -> "CaseConfig":
+    def from_yaml(cls, path: str | os.PathLike[str]) -> CaseConfig:
         """Load a case from a YAML file.
 
         Expected shape::

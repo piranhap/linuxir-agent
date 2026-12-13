@@ -32,14 +32,14 @@ from typing import Any
 
 from .agents.auditor import audit_findings
 from .agents.coordinator import (
+    _MEMORY_EXT,
+    _PCAP_EXT,
     InvestigationResult,
     correlate_findings,
     find_by_ext,
-    _MEMORY_EXT,
-    _PCAP_EXT,
 )
-from .agents.linux_ir_expert import enrich as expert_enrich
 from .agents.disk_agent import make_disk_agent
+from .agents.linux_ir_expert import enrich as expert_enrich
 from .agents.log_agent import make_log_agent
 from .agents.loop import AgentResult
 from .agents.memory_agent import make_memory_agent
@@ -169,18 +169,18 @@ class SubscriptionRuntime:
 
         plan = [
             (make_disk_agent(),
-             f"Evidence is mounted at: {roots}. Find all host-based persistence and on-disk "
-             "attacker artifacts, then record findings."),
+             (f"Evidence is mounted at: {roots}. Find all host-based persistence and on-disk "
+             "attacker artifacts, then record findings.")),
             (make_log_agent(),
-             f"Evidence is mounted at: {roots}. Reconstruct the intrusion timeline from "
+             (f"Evidence is mounted at: {roots}. Reconstruct the intrusion timeline from "
              "auth.log and the users' .bash_history; correlate source IPs to commands; "
-             "record findings."),
+             "record findings.")),
         ]
         mem = find_by_ext(self.case.evidence_scope, _MEMORY_EXT)
         if mem:
             plan.append((make_memory_agent(),
-                         f"A memory image is available at {mem}. Analyze it for injected "
-                         "code, suspicious processes, and live connections; record findings."))
+                         (f"A memory image is available at {mem}. Analyze it for injected "
+                         "code, suspicious processes, and live connections; record findings.")))
         pcap = find_by_ext(self.case.evidence_scope, _PCAP_EXT)
         from .adapters.discover import discover as _discover
         zeek = bool(_discover(self.case.evidence_scope, ("conn.json",)))
@@ -188,11 +188,11 @@ class SubscriptionRuntime:
             src = ([f"a packet capture at {pcap}"] if pcap else []) + \
                   (["Zeek JSON logs (conn/http/dns/files)"] if zeek else [])
             plan.append((make_network_agent(),
-                         f"Network telemetry is available ({' and '.join(src)}). Identify "
+                         (f"Network telemetry is available ({' and '.join(src)}). Identify "
                          "attacker/external IPs, C2 beaconing, exfiltration, and transferred-"
                          "file hash IOCs; use the zeek_* tools for the JSON logs "
                          "(zeek_conn_summary with focus_ip to trace a suspect IP). "
-                         "Record findings."))
+                         "Record findings.")))
 
         for agent, task in plan:
             self.audit.log_agent_message(

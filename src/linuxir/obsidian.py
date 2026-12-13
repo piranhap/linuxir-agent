@@ -91,7 +91,7 @@ class ObsidianServer:
         try:
             r = httpx.get(f"{self.host}/", headers=self._headers, timeout=self.timeout)
             return r.status_code < 500
-        except Exception:
+        except Exception:  # noqa: BLE001
             return False
 
     # ---- REST transport ---------------------------------------------------
@@ -114,14 +114,14 @@ class ObsidianServer:
             if r.status_code in (200, 201, 204):
                 return WriteResult(True, "rest", f"{self.vault_prefix}/{rel_path}")
             return WriteResult(False, "rest", rel_path, f"HTTP {r.status_code}")
-        except Exception as e:  # network down, plugin off, etc.
+        except Exception as e:  # noqa: BLE001 — network down, plugin off, etc.
             return WriteResult(False, "rest", rel_path, str(e))
 
     def _rest_get(self, rel_path: str) -> str | None:
         try:
             r = httpx.get(self._rest_url(rel_path), headers=self._headers, timeout=self.timeout)
             return r.text if r.status_code == 200 else None
-        except Exception:
+        except Exception:  # noqa: BLE001
             return None
 
     # ---- local fallback ---------------------------------------------------

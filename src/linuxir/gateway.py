@@ -12,10 +12,10 @@ to a subprocess that bypasses ``enforcer.check``.
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
-import uuid
 
 from .audit import JSONLAuditLogger
 from .config import CaseConfig
@@ -184,7 +184,7 @@ class ToolGateway:
         assert spec is not None
         try:
             result = spec.handler(tool_input, self.context)
-        except Exception as exc:  # adapter errors are reported, not fatal
+        except Exception as exc:  # noqa: BLE001 — adapter errors are reported, not fatal
             self.audit.log_call(
                 tool_call_id=call_id,
                 tool=tool_name,

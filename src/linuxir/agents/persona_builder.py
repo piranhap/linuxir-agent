@@ -29,7 +29,7 @@ def _normalize(syslog: str, epoch: str, iso: str) -> tuple[tuple[int, ...], str]
         return ((_MONTHS.get(mo, 99), int(day), h, m, s), syslog)
     if epoch:
         try:
-            d = _dt.datetime.fromtimestamp(int(epoch), tz=_dt.timezone.utc)
+            d = _dt.datetime.fromtimestamp(int(epoch), tz=_dt.UTC)
             return ((d.month, d.day, d.hour, d.minute, d.second),
                     f"{d:%Y-%m-%d %H:%M:%S}Z (epoch {epoch})")
         except (ValueError, OSError):
@@ -51,8 +51,8 @@ def _earliest(f: Finding) -> tuple[tuple[int, ...], str] | None:
 
 def build_timeline(result) -> str:
     out = ["# Timeline (reconstructed)\n",
-           "_Times scraped from the tool output each finding cites; normalized for ordering "
-           "within the case. Precise timestamps are in the cited output of each finding._\n"]
+           ("_Times scraped from the tool output each finding cites; normalized for ordering "
+           "within the case. Precise timestamps are in the cited output of each finding._\n")]
     dated, undated = [], []
     for f in result.confirmed_findings:
         e = _earliest(f)
@@ -116,7 +116,7 @@ def build_attacker_profile(result) -> str:
            f"- **Apparent objective:** {objective}",
            f"- **Kill-chain stages observed:** {', '.join(present) or 'none'}",
            f"- **ATT&CK techniques:** {', '.join(mitre) or '—'}",
-           f"- **Notable indicators:** "
+           "- **Notable indicators:** "
            + (", ".join(f"`{m.indicator}` ({m.verdict})" for m in notable) if notable else "none"),
            ""]
     if cats["antiforensics"]:

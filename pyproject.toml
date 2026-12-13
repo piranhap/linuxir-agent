@@ -32,8 +32,7 @@ build-backend = "hatchling.build"
 artifacts = ["src/linuxir/web/static"]
 
 [tool.hatch.build.targets.wheel]
-package-dir = "src"
-packages = ["linuxir"]
+packages = ["src/linuxir"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

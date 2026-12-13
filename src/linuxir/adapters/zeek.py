@@ -41,7 +41,7 @@ def _iter(path: Path, max_lines: int):
 
 def _ts(v) -> str:
     try:
-        return f"{_dt.datetime.fromtimestamp(float(v), tz=_dt.timezone.utc):%Y-%m-%d %H:%M:%S}Z"
+        return f"{_dt.datetime.fromtimestamp(float(v), tz=_dt.UTC):%Y-%m-%d %H:%M:%S}Z"
     except (ValueError, OSError, TypeError):
         return str(v)
 
