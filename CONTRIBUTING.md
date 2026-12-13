@@ -58,6 +58,10 @@ uv run linuxir analyze --case cases/sample-case.yaml --offline
    green: lint, format, typecheck, tests on Python 3.12 and 3.13,
    `pip-audit`, gitleaks, `docz validate`, and build.
 
+Dependabot opens dependency updates weekly: minor and patch updates are grouped into
+one PR per ecosystem (uv, GitHub Actions) and auto-merged once the required checks
+pass. Major updates come as separate PRs and need a human review and merge.
+
 ## Tests
 
 Tests live under `tests/`, one directory per tier; `tests/conftest.py`
