@@ -114,6 +114,15 @@ def test_case_new_rejects_evidence_outside_evidence_root(client):
         assert "EVIDENCE_ROOT" in r.json()["detail"]
 
 
+def test_case_new_rejects_nul_byte_paths_as_client_error(client):
+    for field in (
+        {"evidence_paths": ["a\x00b"]},
+        {"evidence_paths": [str(EVIDENCE)], "workspace": "a\x00b"},
+    ):
+        r = client.post("/case/new", json={"client_name": "Acme", **field})
+        assert r.status_code == 400, (field, r.text)  # not a 500 from a bare ValueError
+
+
 def test_case_new_rejects_reusing_a_workspace(client):
     first = {"client_name": "Acme", "evidence_paths": [str(EVIDENCE)], "workspace": "shared"}
     assert client.post("/case/new", json=first).status_code == 200
@@ -138,6 +147,9 @@ def test_dotenv_values_drop_inline_comments_but_keep_quoted_text():
     assert _dotenv_value("") == ""
     assert _dotenv_value('"a # not a comment"') == "a # not a comment"
     assert _dotenv_value("abc#def") == "abc#def"
+    assert _dotenv_value('"./out" # cases') == "./out"
+    assert _dotenv_value("'./out'   # cases") == "./out"
+    assert _dotenv_value('"a # b" # c') == "a # b"
 
 
 def test_env_template_values_parse_cleanly():
@@ -208,3 +220,34 @@ def test_relative_evidence_prefers_the_root_where_it_exists(tmp_path):
     store = CaseStore(case_dir=tmp_path / "cases", evidence_roots=[a, b])
     assert store._evidence_path("host2") == (b / "host2").resolve()
     assert store._evidence_path("missing") == (a / "missing").resolve()
+
+
+def test_failed_creation_releases_the_workspace_for_a_retry(tmp_path, monkeypatch):
+    from linuxir import casestore
+
+    cases = tmp_path / "cases"
+    store = CaseStore(case_dir=cases, evidence_roots=[EVIDENCE])
+    intake = CaseIntake(client_name="Acme", evidence_paths=[str(EVIDENCE)], workspace="a/b")
+
+    def broken_write(self, *args, **kwargs):
+        raise OSError("disk full")
+
+    with monkeypatch.context() as m:
+        m.setattr(casestore.ObsidianServer, "write", broken_write)
+        with pytest.raises(OSError, match="disk full"):
+            store.create(intake)
+    assert not (cases / "a").exists()  # the claimed dir and the parent it made are gone
+    assert store.list_ids() == []
+
+    entry = store.create(intake)  # the retry is not rejected as "already exists"
+    assert Path(entry.state.workspace) == (cases / "a" / "b").resolve()
+
+
+def test_failed_creation_keeps_a_sibling_workspace(tmp_path):
+    cases = tmp_path / "cases"
+    store = CaseStore(case_dir=cases, evidence_roots=[EVIDENCE])
+    store.create(CaseIntake(client_name="Acme", evidence_paths=[str(EVIDENCE)], workspace="a/x"))
+    new_parents = store._claim_workspace((cases / "a" / "y").resolve())
+    store._release_workspace((cases / "a" / "y").resolve(), new_parents)
+    assert (cases / "a" / "x").is_dir()
+    assert not (cases / "a" / "y").exists()

@@ -45,11 +45,13 @@ def _load_dotenv() -> None:
 
 
 def _dotenv_value(raw: str) -> str:
-    """Value of a .env line: quoted values are kept verbatim, unquoted ones lose a trailing
-    ``# comment`` (a ``#`` preceded by whitespace, as in ``.env.template``)."""
+    """Value of a .env line: a quoted value is kept verbatim (minus its quotes), and either
+    kind loses a trailing ``# comment`` (a ``#`` preceded by whitespace, as in
+    ``.env.template``)."""
     raw = raw.strip()
-    if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "\"'":
-        return raw[1:-1]
+    quoted = re.match(r"""(["'])(.*?)\1(?:\s+#.*)?$""", raw)
+    if quoted:
+        return quoted.group(2)
     return re.split(r"\s+#", raw, maxsplit=1)[0].strip() if not raw.startswith("#") else ""
 
 

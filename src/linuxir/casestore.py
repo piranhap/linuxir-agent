@@ -14,6 +14,7 @@ It also writes the first vault note, ``Evidence/case-state.md``, through the
 from __future__ import annotations
 
 import os
+import shutil
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -142,6 +143,9 @@ class CaseStore:
     @staticmethod
     def _confine(requested: str, root: Path, what: str) -> Path:
         """Resolve ``requested`` (relative to ``root``) and require it to stay under ``root``."""
+        if "\x00" in requested:
+            # os.path / Path.resolve would raise a bare ValueError (a 500, not a 400).
+            raise IntakeRejected(f"{what} must not contain a NUL byte")
         base = str(root)
         # Lexical check first, before the path touches the filesystem.
         normalized = os.path.normpath(os.path.join(base, os.path.expanduser(requested)))
@@ -190,23 +194,49 @@ class CaseStore:
             raise IntakeRejected(f"workspace {resolved} already exists")
         return resolved
 
-    def _claim_workspace(self, workspace: Path) -> None:
+    def _claim_workspace(self, workspace: Path) -> list[Path]:
         """Create the workspace directory itself, atomically, and confirm it is ours.
 
         ``mkdir(exist_ok=False)`` is the reservation: of two concurrent requests for the
         same path, exactly one creates it. The containment re-check runs before any
         subdirectory is made, so a symlink swapped in after :meth:`_workspace_for` cannot
         redirect the vault and audit directories outside ``case_dir``.
+
+        Returns the parent directories this call created, deepest first, so a failed
+        case creation can remove them again (see :meth:`_release_workspace`).
         """
+        new_parents = [p for p in workspace.parents if not p.exists()]
         workspace.parent.mkdir(parents=True, exist_ok=True)
         try:
             workspace.mkdir(exist_ok=False)
         except FileExistsError as exc:
+            self._remove_empty(new_parents)
             raise IntakeRejected(f"workspace {workspace} already exists") from exc
         if workspace.is_symlink() or not workspace.resolve().is_relative_to(self.case_dir):
             if not workspace.is_symlink():
                 workspace.rmdir()  # the empty directory we just made
+            self._remove_empty(new_parents)
             raise IntakeRejected(f"workspace must be inside {self.case_dir}")
+        return new_parents
+
+    @staticmethod
+    def _remove_empty(dirs: list[Path]) -> None:
+        """Remove each directory in ``dirs`` (deepest first) if it is empty.
+
+        Only empty ones go: a concurrent request may have claimed a sibling workspace
+        under the same new parent.
+        """
+        for d in dirs:
+            try:
+                d.rmdir()
+            except OSError:
+                break
+
+    def _release_workspace(self, workspace: Path, new_parents: list[Path]) -> None:
+        """Undo :meth:`_claim_workspace` after a failed case creation, so a retry with
+        the same workspace name is not rejected as "already exists"."""
+        shutil.rmtree(workspace, ignore_errors=True)
+        self._remove_empty(new_parents)
 
     def create(self, intake: CaseIntake) -> CaseEntry:
         case_id = f"{_slug(intake.client_name)}-{uuid.uuid4().hex[:6]}"
@@ -220,29 +250,32 @@ class CaseStore:
             scope.append(p)
 
         workspace = self._workspace_for(case_id, intake.workspace)
-        self._claim_workspace(workspace)
+        new_parents = self._claim_workspace(workspace)
+        try:
+            config = CaseConfig(case_id=case_id, evidence_scope=tuple(scope), workspace=workspace)
+            config.ensure_workspace()
 
-        config = CaseConfig(case_id=case_id, evidence_scope=tuple(scope), workspace=workspace)
-        config.ensure_workspace()
+            now = _now()
+            state = CaseState(
+                case_id=case_id,
+                client_name=intake.client_name,
+                industry=intake.industry,
+                suspected_breach_date=intake.suspected_breach_date,
+                context=intake.context,
+                sources=sources,
+                workspace=str(workspace),
+                max_iterations=int(os.getenv("MAX_ITERATIONS", "10")),
+                created_at=now,
+                updated_at=now,
+            )
 
-        now = _now()
-        state = CaseState(
-            case_id=case_id,
-            client_name=intake.client_name,
-            industry=intake.industry,
-            suspected_breach_date=intake.suspected_breach_date,
-            context=intake.context,
-            sources=sources,
-            workspace=str(workspace),
-            max_iterations=int(os.getenv("MAX_ITERATIONS", "10")),
-            created_at=now,
-            updated_at=now,
-        )
-
-        obsidian = ObsidianServer(case_id=case_id, fallback_root=config.vault_path)
-        res = obsidian.write("Evidence/case-state.md", _case_state_md(state))
-        state.obsidian_transport = res.transport
-        state.note_path = res.path
+            obsidian = ObsidianServer(case_id=case_id, fallback_root=config.vault_path)
+            res = obsidian.write("Evidence/case-state.md", _case_state_md(state))
+            state.obsidian_transport = res.transport
+            state.note_path = res.path
+        except BaseException:
+            self._release_workspace(workspace, new_parents)
+            raise
 
         entry = CaseEntry(state, config, obsidian)
         self._cases[case_id] = entry
