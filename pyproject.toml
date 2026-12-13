@@ -76,7 +76,14 @@ artifacts = ["src/linuxir/web/static"]
 # Keep the sdist to what builds and tests the package: no run outputs (out/), plugins,
 # CI config or docs site.
 [tool.hatch.build.targets.sdist]
-include = ["/src", "/tests", "/cases", "/README.md", "/LICENSE", "/pyproject.toml", "/uv.lock"]
+include = [
+  "/src", "/tests", "/cases", "/README.md", "/LICENSE", "/pyproject.toml", "/uv.lock",
+  "/.env.template",
+]
+
+# The .gitignore rule `evidence/` also matches the test fixtures; ship them anyway.
+[tool.hatch.build.targets.sdist.force-include]
+"tests/fixtures" = "tests/fixtures"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/linuxir"]

@@ -6,6 +6,7 @@ writes ``Evidence/case-state.md`` to the (local-fallback) vault, and exposes sta
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -330,3 +331,9 @@ def test_symlinked_roots_accept_paths_spelled_with_the_link(tmp_path):
     assert Path(entry.state.workspace) == (tmp_path / "real-cases" / "acme").resolve()
     with pytest.raises(IntakeRejected):
         store._workspace_for("x", str(tmp_path / "cases" / ".." / "outside" / "x"))
+
+
+def test_evidence_root_entries_are_stripped(tmp_path, monkeypatch):
+    monkeypatch.setenv("EVIDENCE_ROOT", f"{tmp_path / 'a'}{os.pathsep} {tmp_path / 'b'} ")
+    store = CaseStore(case_dir=tmp_path / "cases")
+    assert store.evidence_roots == [(tmp_path / "a").resolve(), (tmp_path / "b").resolve()]

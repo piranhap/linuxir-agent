@@ -147,7 +147,7 @@ class CaseStore:
         self.case_dir = configured_case_dir.resolve()
         if evidence_roots is None:
             raw = os.getenv("EVIDENCE_ROOT", "./evidence")
-            evidence_roots = [Path(r) for r in raw.split(os.pathsep) if r.strip()]
+            evidence_roots = [Path(r.strip()) for r in raw.split(os.pathsep) if r.strip()]
         configured_roots = [Path(r).expanduser() for r in evidence_roots]
         self.evidence_roots = [r.resolve() for r in configured_roots]
         # Each root as configured (absolute, symlinks kept), keyed by its resolved path,
