@@ -301,3 +301,32 @@ def test_rejections_do_not_reveal_server_paths(client, tmp_path):
         assert r.status_code == 400, (fields, r.text)
         detail = r.json()["detail"]
         assert str(tmp_path) not in detail and str(EVIDENCE) not in detail, detail
+
+
+def test_symlinked_roots_accept_paths_spelled_with_the_link(tmp_path):
+    (tmp_path / "real-ev" / "host1").mkdir(parents=True)
+    (tmp_path / "real-cases").mkdir()
+    (tmp_path / "outside").mkdir()
+    (tmp_path / "ev").symlink_to(tmp_path / "real-ev", target_is_directory=True)
+    (tmp_path / "cases").symlink_to(tmp_path / "real-cases", target_is_directory=True)
+    # A link inside the root that points out of it is still rejected.
+    (tmp_path / "real-ev" / "escape").symlink_to(tmp_path / "outside", target_is_directory=True)
+    store = CaseStore(case_dir=tmp_path / "cases", evidence_roots=[tmp_path / "ev"])
+
+    host1 = (tmp_path / "real-ev" / "host1").resolve()
+    for spelled in ("host1", str(tmp_path / "ev" / "host1"), str(host1)):
+        assert store._evidence_path(spelled) == host1, spelled
+    for bad in (str(tmp_path / "ev" / "escape"), str(tmp_path / "ev" / ".." / "outside")):
+        with pytest.raises(IntakeRejected):
+            store._evidence_path(bad)
+
+    entry = store.create(
+        CaseIntake(
+            client_name="Acme",
+            evidence_paths=[str(tmp_path / "ev" / "host1")],
+            workspace=str(tmp_path / "cases" / "acme"),
+        )
+    )
+    assert Path(entry.state.workspace) == (tmp_path / "real-cases" / "acme").resolve()
+    with pytest.raises(IntakeRejected):
+        store._workspace_for("x", str(tmp_path / "cases" / ".." / "outside" / "x"))

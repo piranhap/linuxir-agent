@@ -143,20 +143,30 @@ class CaseStore:
     def __init__(
         self, case_dir: Path | None = None, evidence_roots: list[Path] | None = None
     ) -> None:
-        self.case_dir = Path(case_dir or os.getenv("CASE_DIR", "./out")).resolve()
+        configured_case_dir = Path(case_dir or os.getenv("CASE_DIR", "./out")).expanduser()
+        self.case_dir = configured_case_dir.resolve()
         if evidence_roots is None:
             raw = os.getenv("EVIDENCE_ROOT", "./evidence")
             evidence_roots = [Path(r) for r in raw.split(os.pathsep) if r.strip()]
-        self.evidence_roots = [Path(r).expanduser().resolve() for r in evidence_roots]
+        configured_roots = [Path(r).expanduser() for r in evidence_roots]
+        self.evidence_roots = [r.resolve() for r in configured_roots]
+        # Each root as configured (absolute, symlinks kept), keyed by its resolved path,
+        # so an absolute request spelled with a symlinked root's own name is accepted.
+        self._root_aliases: dict[Path, Path] = {
+            r.resolve(): Path(os.path.abspath(r)) for r in [configured_case_dir, *configured_roots]
+        }
         self._cases: dict[str, CaseEntry] = {}
         # Workspaces claimed by a create() still in progress, not yet in ``_cases``.
         self._claimed: set[Path] = set()
         # Serialises workspace validation, claim, and release across request threads.
         self._workspace_lock = threading.Lock()
 
-    @staticmethod
-    def _confine(requested: str, root: Path, what: str, setting: str) -> Path:
+    def _confine(self, requested: str, root: Path, what: str, setting: str) -> Path:
         """Resolve ``requested`` (relative to ``root``) and require it to stay under ``root``.
+
+        ``root`` is resolved. An absolute request may also be spelled under the root as
+        configured, when that is a symlink (``/mnt/evidence`` -> ``/data/ev``): the
+        realpath check below still requires the target to land under ``root``.
 
         Rejections name the ``setting`` but not ``root``: the intake form is
         unauthenticated, so its errors must not map the server's directories.
@@ -164,13 +174,14 @@ class CaseStore:
         if "\x00" in requested:
             # os.path / Path.resolve would raise a bare ValueError (a 500, not a 400).
             raise IntakeRejected(f"{what} must not contain a NUL byte")
-        base = str(root)
         # Lexical check first, before the path touches the filesystem.
-        normalized = os.path.normpath(os.path.join(base, os.path.expanduser(requested)))
-        if normalized == base:
+        normalized = os.path.normpath(os.path.join(str(root), os.path.expanduser(requested)))
+        bases = {str(root), str(self._root_aliases.get(root, root))}
+        if normalized in bases:
             return root
-        prefix = base if base.endswith(os.sep) else base + os.sep  # root may be "/"
-        if not normalized.startswith(prefix):
+        # A base may be "/", which already ends with the separator.
+        prefixes = tuple(b if b.endswith(os.sep) else b + os.sep for b in bases)
+        if not normalized.startswith(prefixes):
             raise IntakeRejected(f"{what} {requested!r} must be inside {setting}")
         # Then follow symlinks, so a link under root cannot point out of it.
         resolved = Path(normalized).resolve()
