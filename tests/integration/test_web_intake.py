@@ -251,3 +251,53 @@ def test_failed_creation_keeps_a_sibling_workspace(tmp_path):
     store._release_workspace((cases / "a" / "y").resolve(), new_parents)
     assert (cases / "a" / "x").is_dir()
     assert not (cases / "a" / "y").exists()
+
+
+def test_workspace_cannot_nest_inside_or_around_another_case(tmp_path):
+    cases = tmp_path / "cases"
+    store = CaseStore(case_dir=cases, evidence_roots=[EVIDENCE])
+    first = store.create(CaseIntake(client_name="Acme", evidence_paths=[str(EVIDENCE)]))
+    name = Path(first.state.workspace).name
+    for ws in (f"{name}/audit/x", f"{name}/sub"):
+        with pytest.raises(IntakeRejected, match="overlaps"):
+            store.create(CaseIntake(client_name="B", evidence_paths=[str(EVIDENCE)], workspace=ws))
+    store.create(CaseIntake(client_name="C", evidence_paths=[str(EVIDENCE)], workspace="p/q"))
+    with pytest.raises(IntakeRejected, match="already exists|overlaps"):
+        store._workspace_for("d", "p")  # would contain case C's workspace
+    assert sorted(p.name for p in Path(first.state.workspace).iterdir()) == [
+        "Corrections",
+        "audit",
+        "vault",
+    ]
+
+
+def test_workspace_cannot_nest_inside_a_workspace_from_an_earlier_process(tmp_path):
+    cases = tmp_path / "cases"
+    old = CaseStore(case_dir=cases, evidence_roots=[EVIDENCE])
+    entry = old.create(CaseIntake(client_name="Acme", evidence_paths=[str(EVIDENCE)]))
+    fresh = CaseStore(case_dir=cases, evidence_roots=[EVIDENCE])  # registry is empty
+    with pytest.raises(IntakeRejected, match="overlaps"):
+        fresh._workspace_for("x", f"{Path(entry.state.workspace).name}/audit/x")
+
+
+def test_workspace_under_a_regular_file_is_a_client_error(client, tmp_path):
+    (tmp_path / "notes").write_text("not a directory")
+    r = client.post(
+        "/case/new",
+        json={"client_name": "Acme", "evidence_paths": [str(EVIDENCE)], "workspace": "notes/x"},
+    )
+    assert r.status_code == 400, r.text
+
+
+def test_rejections_do_not_reveal_server_paths(client, tmp_path):
+    bad = [
+        {"evidence_paths": ["/etc"]},
+        {"evidence_paths": [str(EVIDENCE)], "workspace": "/elsewhere"},
+        {"evidence_paths": [str(EVIDENCE)], "workspace": "dup"},
+    ]
+    assert client.post("/case/new", json={"client_name": "A", **bad[2]}).status_code == 200
+    for fields in bad:
+        r = client.post("/case/new", json={"client_name": "A", **fields})
+        assert r.status_code == 400, (fields, r.text)
+        detail = r.json()["detail"]
+        assert str(tmp_path) not in detail and str(EVIDENCE) not in detail, detail

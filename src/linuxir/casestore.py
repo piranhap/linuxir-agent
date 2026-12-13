@@ -13,8 +13,10 @@ It also writes the first vault note, ``Evidence/case-state.md``, through the
 
 from __future__ import annotations
 
+import logging
 import os
 import shutil
+import threading
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -23,6 +25,8 @@ from pydantic import BaseModel, Field
 
 from .config import CaseConfig
 from .obsidian import ObsidianServer
+
+logger = logging.getLogger(__name__)
 
 
 def _now() -> datetime:
@@ -54,6 +58,12 @@ def detect_source_type(path: Path) -> str:
     if suffix in {".img", ".dd", ".e01", ".raw"}:
         return "raw_disk"
     return "unknown"
+
+
+# Subdirectories CaseConfig.ensure_workspace creates; their presence marks a case workspace.
+_WORKSPACE_DIRS = tuple(
+    p.name for p in CaseConfig(case_id="_", evidence_scope=(), workspace=Path()).writable_roots
+)
 
 
 class IntakeRejected(ValueError):
@@ -139,10 +149,18 @@ class CaseStore:
             evidence_roots = [Path(r) for r in raw.split(os.pathsep) if r.strip()]
         self.evidence_roots = [Path(r).expanduser().resolve() for r in evidence_roots]
         self._cases: dict[str, CaseEntry] = {}
+        # Workspaces claimed by a create() still in progress, not yet in ``_cases``.
+        self._claimed: set[Path] = set()
+        # Serialises workspace validation, claim, and release across request threads.
+        self._workspace_lock = threading.Lock()
 
     @staticmethod
-    def _confine(requested: str, root: Path, what: str) -> Path:
-        """Resolve ``requested`` (relative to ``root``) and require it to stay under ``root``."""
+    def _confine(requested: str, root: Path, what: str, setting: str) -> Path:
+        """Resolve ``requested`` (relative to ``root``) and require it to stay under ``root``.
+
+        Rejections name the ``setting`` but not ``root``: the intake form is
+        unauthenticated, so its errors must not map the server's directories.
+        """
         if "\x00" in requested:
             # os.path / Path.resolve would raise a bare ValueError (a 500, not a 400).
             raise IntakeRejected(f"{what} must not contain a NUL byte")
@@ -153,11 +171,11 @@ class CaseStore:
             return root
         prefix = base if base.endswith(os.sep) else base + os.sep  # root may be "/"
         if not normalized.startswith(prefix):
-            raise IntakeRejected(f"{what} must be inside {root}")
+            raise IntakeRejected(f"{what} {requested!r} must be inside {setting}")
         # Then follow symlinks, so a link under root cannot point out of it.
         resolved = Path(normalized).resolve()
         if not resolved.is_relative_to(root):
-            raise IntakeRejected(f"{what} must be inside {root}")
+            raise IntakeRejected(f"{what} {requested!r} must be inside {setting}")
         return resolved
 
     def _evidence_path(self, raw: str) -> Path:
@@ -169,29 +187,44 @@ class CaseStore:
         candidates: list[Path] = []
         for root in self.evidence_roots:
             try:
-                candidates.append(self._confine(raw, root, "evidence path"))
+                candidates.append(self._confine(raw, root, "evidence path", "EVIDENCE_ROOT"))
             except IntakeRejected:
                 continue
         if candidates:
             # A relative path can match under several roots: prefer the one that exists.
             return next((c for c in candidates if c.exists()), candidates[0])
         roots = ", ".join(str(r) for r in self.evidence_roots) or "(none configured)"
-        raise IntakeRejected(f"evidence path {raw!r} must be inside EVIDENCE_ROOT: {roots}")
+        logger.info("rejected evidence path %r: EVIDENCE_ROOT is %s", raw, roots)
+        raise IntakeRejected(f"evidence path {raw!r} must be inside EVIDENCE_ROOT")
 
     def _workspace_for(self, case_id: str, requested: str | None) -> Path:
         """Resolve a fresh case workspace, confined to ``case_dir``.
 
         The intake form is unauthenticated, so a client-supplied path must not choose
         where the server creates directories, nor reuse another case's workspace (that
-        would mix chain-of-custody records).
+        would mix chain-of-custody records). Nesting counts as reuse: a workspace may not
+        sit inside another case's workspace, nor contain one.
+
+        Call with ``_workspace_lock`` held, so the checks and the claim are one step.
         """
         # The default name comes from the client name too, so it goes through the same guard.
-        resolved = self._confine(requested or case_id, self.case_dir, "workspace")
+        name = requested or case_id
+        resolved = self._confine(name, self.case_dir, "workspace", "CASE_DIR")
         if resolved == self.case_dir:
             raise IntakeRejected("workspace must be a directory inside CASE_DIR, not CASE_DIR")
-        in_use = {Path(e.state.workspace).resolve() for e in self._cases.values()}
-        if resolved.exists() or resolved in in_use:
-            raise IntakeRejected(f"workspace {resolved} already exists")
+        if resolved.exists():
+            raise IntakeRejected(f"workspace {name!r} already exists")
+        in_use = {Path(e.state.workspace).resolve() for e in self._cases.values()} | self._claimed
+        for other in in_use:
+            if resolved.is_relative_to(other) or other.is_relative_to(resolved):
+                raise IntakeRejected(f"workspace {name!r} overlaps another case's workspace")
+        # A workspace left on disk by an earlier server process is not in ``in_use``:
+        # recognise it by its writable roots.
+        for ancestor in resolved.parents:
+            if ancestor == self.case_dir:
+                break
+            if any((ancestor / d).is_dir() for d in _WORKSPACE_DIRS):
+                raise IntakeRejected(f"workspace {name!r} overlaps another case's workspace")
         return resolved
 
     def _claim_workspace(self, workspace: Path) -> list[Path]:
@@ -204,19 +237,28 @@ class CaseStore:
 
         Returns the parent directories this call created, deepest first, so a failed
         case creation can remove them again (see :meth:`_release_workspace`).
+
+        Call with ``_workspace_lock`` held.
         """
+        name = os.path.relpath(workspace, self.case_dir)
         new_parents = [p for p in workspace.parents if not p.exists()]
-        workspace.parent.mkdir(parents=True, exist_ok=True)
         try:
+            workspace.parent.mkdir(parents=True, exist_ok=True)
             workspace.mkdir(exist_ok=False)
         except FileExistsError as exc:
             self._remove_empty(new_parents)
-            raise IntakeRejected(f"workspace {workspace} already exists") from exc
+            raise IntakeRejected(f"workspace {name!r} already exists") from exc
+        except OSError as exc:
+            # e.g. a path component is a regular file (NotADirectoryError).
+            self._remove_empty(new_parents)
+            logger.info("could not create workspace %s: %s", workspace, exc)
+            raise IntakeRejected(f"workspace {name!r} cannot be created inside CASE_DIR") from exc
         if workspace.is_symlink() or not workspace.resolve().is_relative_to(self.case_dir):
             if not workspace.is_symlink():
                 workspace.rmdir()  # the empty directory we just made
             self._remove_empty(new_parents)
-            raise IntakeRejected(f"workspace must be inside {self.case_dir}")
+            raise IntakeRejected(f"workspace {name!r} must be inside CASE_DIR")
+        self._claimed.add(workspace)
         return new_parents
 
     @staticmethod
@@ -235,8 +277,10 @@ class CaseStore:
     def _release_workspace(self, workspace: Path, new_parents: list[Path]) -> None:
         """Undo :meth:`_claim_workspace` after a failed case creation, so a retry with
         the same workspace name is not rejected as "already exists"."""
-        shutil.rmtree(workspace, ignore_errors=True)
-        self._remove_empty(new_parents)
+        with self._workspace_lock:
+            shutil.rmtree(workspace, ignore_errors=True)
+            self._remove_empty(new_parents)
+            self._claimed.discard(workspace)
 
     def create(self, intake: CaseIntake) -> CaseEntry:
         case_id = f"{_slug(intake.client_name)}-{uuid.uuid4().hex[:6]}"
@@ -249,8 +293,9 @@ class CaseStore:
             sources.append({"path": str(p), "type": detect_source_type(p), "exists": p.exists()})
             scope.append(p)
 
-        workspace = self._workspace_for(case_id, intake.workspace)
-        new_parents = self._claim_workspace(workspace)
+        with self._workspace_lock:
+            workspace = self._workspace_for(case_id, intake.workspace)
+            new_parents = self._claim_workspace(workspace)
         try:
             config = CaseConfig(case_id=case_id, evidence_scope=tuple(scope), workspace=workspace)
             config.ensure_workspace()
@@ -278,7 +323,9 @@ class CaseStore:
             raise
 
         entry = CaseEntry(state, config, obsidian)
-        self._cases[case_id] = entry
+        with self._workspace_lock:
+            self._cases[case_id] = entry
+            self._claimed.discard(workspace)
         return entry
 
     def get(self, case_id: str) -> CaseEntry | None:
