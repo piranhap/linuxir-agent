@@ -23,7 +23,7 @@ from linuxir.demo import demo_responder
 from linuxir.llm import FakeClient
 from linuxir.report import write_reports
 
-EVIDENCE = Path(__file__).parent / "fixtures" / "evidence"
+EVIDENCE = Path(__file__).resolve().parents[1] / "fixtures" / "evidence"
 
 
 @pytest.fixture
@@ -75,7 +75,7 @@ def test_findings_cite_real_tool_output(result):
 
 def test_audit_log_complete_and_no_spoliation(result):
     audit = result.case.audit_dir / "tool-calls.jsonl"
-    kinds = [json.loads(l)["kind"] for l in audit.read_text().splitlines() if l.strip()]
+    kinds = [json.loads(line)["kind"] for line in audit.read_text().splitlines() if line.strip()]
     assert kinds.count("tool_call") >= 1
     assert "investigation_done" in kinds
     # No evidence-mutation attempts occurred during a normal run.

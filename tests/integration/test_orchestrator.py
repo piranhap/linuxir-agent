@@ -16,22 +16,23 @@ from linuxir.config import CaseConfig
 from linuxir.demo import demo_responder
 from linuxir.llm import FakeClient
 
-EVIDENCE = Path(__file__).parent / "fixtures" / "evidence"
+EVIDENCE = Path(__file__).resolve().parents[1] / "fixtures" / "evidence"
 
 
 def _coord(tmp_path, **kw) -> Coordinator:
-    case = CaseConfig(case_id="orch-test", evidence_scope=(EVIDENCE.resolve(),),
-                      workspace=tmp_path)
+    case = CaseConfig(case_id="orch-test", evidence_scope=(EVIDENCE.resolve(),), workspace=tmp_path)
     return Coordinator(case, FakeClient(responder=demo_responder), **kw)
 
 
 def _events(case: CaseConfig) -> list[dict]:
-    return [json.loads(l) for l in (case.audit_dir / "tool-calls.jsonl").read_text().splitlines()]
+    return [
+        json.loads(line) for line in (case.audit_dir / "tool-calls.jsonl").read_text().splitlines()
+    ]
 
 
 def _messages(case: CaseConfig) -> list[dict]:
     f = case.audit_dir / "agent-messages.jsonl"
-    return [json.loads(l) for l in f.read_text().splitlines()] if f.exists() else []
+    return [json.loads(line) for line in f.read_text().splitlines()] if f.exists() else []
 
 
 def test_single_pass_is_stable(tmp_path):
@@ -82,6 +83,7 @@ def test_corrections_read_each_iteration(tmp_path):
 
 def test_max_iterations_graceful_degradation(tmp_path):
     """If the run never stabilizes, it stops at the cap and flags a partial report."""
+
     class NeverStable(Coordinator):
         def _needs_reanalysis(self, result):  # force another iteration every time
             return True
@@ -108,17 +110,21 @@ def test_correlate_links_on_username():
         x.agent = agent
         return x
 
-    notes = correlate_findings([
-        f("d", "disk", "setuid tooling staged in /home/jdoe/.ssh"),
-        f("l", "log", "sudo session opened for user jdoe"),
-    ])
+    notes = correlate_findings(
+        [
+            f("d", "disk", "setuid tooling staged in /home/jdoe/.ssh"),
+            f("l", "log", "sudo session opened for user jdoe"),
+        ]
+    )
     assert any("User 'jdoe' links" in n for n in notes)
 
     # system accounts are not treated as correlating indicators
-    sys_notes = correlate_findings([
-        f("d", "disk", "config in /home/root"),
-        f("l", "log", "session opened for user root"),
-    ])
+    sys_notes = correlate_findings(
+        [
+            f("d", "disk", "config in /home/root"),
+            f("l", "log", "session opened for user root"),
+        ]
+    )
     assert not any("links" in n for n in sys_notes)
 
 
@@ -126,10 +132,11 @@ def test_expert_reanalysis_loop(tmp_path, monkeypatch):
     """Expert requests one re-analysis (multi-agent findings, no correlation) -> 2 iterations,
     bounded, with the reason recorded to the self-learning log."""
     import linuxir.agents.coordinator as coord
+
     monkeypatch.setattr(coord, "correlate_findings", lambda findings: [])  # force the gap
 
     res = _coord(tmp_path).run()
-    assert res.iterations == 2          # one re-analysis honored, then stable
+    assert res.iterations == 2  # one re-analysis honored, then stable
     assert res.partial is False
     assert res.expert is not None
     sll = (res.case.corrections_dir / "self-learning-log.md").read_text()

@@ -14,19 +14,20 @@ import pytest
 
 from linuxir.adapters import logs, memory
 
-EVIDENCE = Path(__file__).parent / "fixtures" / "evidence"
+EVIDENCE = Path(__file__).resolve().parents[1] / "fixtures" / "evidence"
 
 
 # -- logs -------------------------------------------------------------------------
+
 
 def test_parse_auth_brute_force_and_initial_access() -> None:
     out = logs.parse_auth([EVIDENCE])
     assert "185.220.101.47: 7 failed" in out
     assert "brute force" in out
-    assert "admin" in out and "oracle" in out          # invalid users tried
+    assert "admin" in out and "oracle" in out  # invalid users tried
     # first Accepted == initial access
     assert "Accepted password for victim from 185.220.101.47" in out
-    assert "COMMAND=/bin/bash" in out                   # sudo escalation
+    assert "COMMAND=/bin/bash" in out  # sudo escalation
 
 
 def test_parse_auth_absent_is_graceful(tmp_path) -> None:
@@ -36,7 +37,7 @@ def test_parse_auth_absent_is_graceful(tmp_path) -> None:
 def test_parse_syslog_flags_c2_cron() -> None:
     out = logs.parse_syslog([EVIDENCE])
     assert "CRON" in out and "185.220.101.47" in out
-    assert "SUSPICIOUS" in out                          # curl flagged
+    assert "SUSPICIOUS" in out  # curl flagged
 
 
 def test_build_timeline_merges_and_sorts() -> None:
@@ -46,7 +47,7 @@ def test_build_timeline_merges_and_sorts() -> None:
     assert "auth.log" in out and "syslog" in out
     pos_first_fail = out.find("Failed password for root")
     pos_apt = out.find("Daily apt download")
-    assert 0 < pos_first_fail < pos_apt                 # chronological order
+    assert 0 < pos_first_fail < pos_apt  # chronological order
 
 
 def test_find_gaps_detects_truncation_window() -> None:
@@ -57,8 +58,7 @@ def test_find_gaps_detects_truncation_window() -> None:
 def test_find_gaps_none_when_dense(tmp_path) -> None:
     log = tmp_path / "var/log/auth.log"
     log.parent.mkdir(parents=True)
-    log.write_text(
-        "Jun  3 02:11:07 h sshd[1]: x\nJun  3 02:11:20 h sshd[1]: y\n")
+    log.write_text("Jun  3 02:11:07 h sshd[1]: x\nJun  3 02:11:20 h sshd[1]: y\n")
     assert "no coverage gaps" in logs.find_gaps([tmp_path])
 
 
@@ -68,7 +68,8 @@ def test_timeline_parses_rfc5424(tmp_path) -> None:
     sl.parent.mkdir(parents=True)
     sl.write_text(
         "<86>1 2026-04-14T12:00:12Z WEB-01 sudo 1 - - session opened for user root\n"
-        "<30>1 2026-04-14T19:42:03Z WEB-01 sshd 2 - - Accepted publickey for alice\n")
+        "<30>1 2026-04-14T19:42:03Z WEB-01 sshd 2 - - Accepted publickey for alice\n"
+    )
     out = logs.build_timeline([tmp_path])
     assert "merged timeline: 2 events" in out
     # chronological: 12:00 before 19:42
@@ -91,18 +92,27 @@ def test_find_gaps_ranks_largest_first_and_ignores_hourly_cron(tmp_path) -> None
 
 # -- memory -----------------------------------------------------------------------
 
+
 def test_kernel_banner_recovered_from_image(tmp_path) -> None:
     img = tmp_path / "mem.raw"
     img.write_bytes(b"\x00\x00Linux version 5.15.0-124-generic (gcc 11)\x00\x00")
     out = memory.kernel_banner(str(img))
     if shutil.which("grep"):
         assert "Linux version 5.15.0-124-generic" in out
-    else:                                               # no grep -> graceful
+    else:  # no grep -> graceful
         assert out.startswith("[tool unavailable]")
 
 
 @pytest.mark.skipif(memory._vol_binary() is not None, reason="vol3 installed")
 def test_memory_plugins_graceful_without_vol3() -> None:
-    for fn in (memory.pslist, memory.pstree, memory.malfind, memory.netstat,
-               memory.bash, memory.lsmod, memory.check_modules, memory.cmdline):
+    for fn in (
+        memory.pslist,
+        memory.pstree,
+        memory.malfind,
+        memory.netstat,
+        memory.bash,
+        memory.lsmod,
+        memory.check_modules,
+        memory.cmdline,
+    ):
         assert fn("/whatever.raw").startswith("[tool unavailable]")

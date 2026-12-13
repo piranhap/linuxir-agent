@@ -21,11 +21,19 @@ def captured(monkeypatch):
     def fake(argv, **kw):
         calls["argv"].append(argv)
         if argv == calls.get("_exfil_argv") or ("ip.len" in argv):
-            return {"available": True, "returncode": 0, "argv": argv,
-                    "stdout": "185.220.101.47\t1400\n185.220.101.47\t2000000\n8.8.8.8\t60\n"}
+            return {
+                "available": True,
+                "returncode": 0,
+                "argv": argv,
+                "stdout": "185.220.101.47\t1400\n185.220.101.47\t2000000\n8.8.8.8\t60\n",
+            }
         if argv[-1] == "ip.dst":  # find_tor_exits: trailing field is ip.dst
-            return {"available": True, "returncode": 0, "argv": argv,
-                    "stdout": "185.220.101.47\n8.8.8.8\n"}
+            return {
+                "available": True,
+                "returncode": 0,
+                "argv": argv,
+                "stdout": "185.220.101.47\n8.8.8.8\n",
+            }
         return {"available": True, "returncode": 0, "argv": argv, "stdout": "field\toutput\n"}
 
     monkeypatch.setattr(network, "run_binary", fake)
@@ -68,8 +76,17 @@ def test_extract_credentials_filter(captured) -> None:
 
 
 def test_network_graceful_without_tshark(monkeypatch) -> None:
-    monkeypatch.setattr(network, "run_binary",
-                        lambda argv, **kw: {"available": False, "reason": "tshark not installed"})
-    for fn in (network.extract_dns, network.extract_http, network.detect_exfil,
-               network.extract_credentials, network.find_tor_exits, network.pcap_summary):
+    monkeypatch.setattr(
+        network,
+        "run_binary",
+        lambda argv, **kw: {"available": False, "reason": "tshark not installed"},
+    )
+    for fn in (
+        network.extract_dns,
+        network.extract_http,
+        network.detect_exfil,
+        network.extract_credentials,
+        network.find_tor_exits,
+        network.pcap_summary,
+    ):
         assert fn("/whatever.pcap").startswith("[tool unavailable]")

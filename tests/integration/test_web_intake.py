@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from linuxir.casestore import detect_source_type
 from linuxir.web.server import create_app
 
-EVIDENCE = Path(__file__).parent / "fixtures" / "evidence"
+EVIDENCE = Path(__file__).resolve().parents[1] / "fixtures" / "evidence"
 
 
 @pytest.fixture()

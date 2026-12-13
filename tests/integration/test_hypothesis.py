@@ -19,12 +19,14 @@ from linuxir.tools import build_tools
 
 
 def _case(tmp_path: Path) -> CaseConfig:
-    ev = tmp_path / "evidence"; ev.mkdir()
+    ev = tmp_path / "evidence"
+    ev.mkdir()
     return CaseConfig(case_id="hyp", evidence_scope=(ev.resolve(),), workspace=tmp_path / "ws")
 
 
 def _gateway(tmp_path: Path) -> ToolGateway:
-    case = _case(tmp_path); case.ensure_workspace()
+    case = _case(tmp_path)
+    case.ensure_workspace()
     gw = ToolGateway(case, JSONLAuditLogger(case.audit_dir))
     gw.register_all(build_tools())
     return gw
@@ -32,15 +34,20 @@ def _gateway(tmp_path: Path) -> ToolGateway:
 
 def _calls(gw: ToolGateway) -> list[dict]:
     log = gw.audit.activity_log
-    return [json.loads(l) for l in log.read_text().splitlines()
-            if json.loads(l).get("kind") == "tool_call"]
+    return [
+        json.loads(line)
+        for line in log.read_text().splitlines()
+        if json.loads(line).get("kind") == "tool_call"
+    ]
 
 
 # -- the schema carries the field on every tool ----------------------------------
 
+
 def test_with_hypothesis_adds_required_field() -> None:
-    schema = with_hypothesis({"type": "object", "properties": {"path": {"type": "string"}},
-                              "required": ["path"]})
+    schema = with_hypothesis(
+        {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}
+    )
     assert HYPOTHESIS_FIELD in schema["properties"]
     assert HYPOTHESIS_FIELD in schema["required"]
     assert "path" in schema["required"]  # original requireds preserved
@@ -53,6 +60,7 @@ def test_every_registered_tool_schema_requires_hypothesis(tmp_path) -> None:
 
 
 # -- dispatch records the hypothesis BEFORE execution and hides it from the handler
+
 
 def test_hypothesis_logged_and_stripped_from_handler(tmp_path) -> None:
     gw = _gateway(tmp_path)
@@ -74,8 +82,9 @@ def test_blocked_call_still_records_hypothesis(tmp_path) -> None:
     gw = _gateway(tmp_path)
     # an unregistered/forbidden tool is blocked by the enforcer, but the hypothesis the model
     # committed to is still captured on the blocked record.
-    gw.dispatch("write_evilness", {HYPOTHESIS_FIELD: "I expect to tamper with evidence"},
-                agent="disk")
+    gw.dispatch(
+        "write_evilness", {HYPOTHESIS_FIELD: "I expect to tamper with evidence"}, agent="disk"
+    )
     rec = _calls(gw)[0]
     assert rec["decision"] == "blocked"
     assert rec["hypothesis"] == "I expect to tamper with evidence"
@@ -90,10 +99,15 @@ def test_missing_hypothesis_is_tolerated(tmp_path) -> None:
 
 # -- per-call token usage is attributed to the tool call's audit record ----------
 
+
 def test_usage_recorded_on_call_when_supplied(tmp_path) -> None:
     gw = _gateway(tmp_path)
-    gw.dispatch("persistence_check_cron", {}, agent="disk",
-                usage={"input_tokens": 1200, "output_tokens": 48})
+    gw.dispatch(
+        "persistence_check_cron",
+        {},
+        agent="disk",
+        usage={"input_tokens": 1200, "output_tokens": 48},
+    )
     assert _calls(gw)[0]["usage"] == {"input_tokens": 1200, "output_tokens": 48}
 
 
@@ -114,10 +128,19 @@ def test_loop_attributes_turn_usage_to_tool_calls(tmp_path) -> None:
     def responder(kwargs):
         assistants = sum(1 for m in kwargs["messages"] if m.get("role") == "assistant")
         if assistants == 0:
-            return tool_call(("t1", "persistence_check_cron", {}),
-                             usage=FakeUsage(input_tokens=1500, output_tokens=60))
+            return tool_call(
+                ("t1", "persistence_check_cron", {}),
+                usage=FakeUsage(input_tokens=1500, output_tokens=60),
+            )
         return text("done")
 
-    run_agent(FakeClient(responder=responder), agent_name="disk", system="persistence",
-              tool_names=["persistence_check_cron"], task="go", gateway=gw, model="m")
+    run_agent(
+        FakeClient(responder=responder),
+        agent_name="disk",
+        system="persistence",
+        tool_names=["persistence_check_cron"],
+        task="go",
+        gateway=gw,
+        model="m",
+    )
     assert _calls(gw)[0]["usage"] == {"input_tokens": 1500, "output_tokens": 60}

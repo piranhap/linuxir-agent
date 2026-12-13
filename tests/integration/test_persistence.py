@@ -11,15 +11,15 @@ from pathlib import Path
 
 from linuxir.adapters import disk
 
-EVIDENCE = Path(__file__).parent / "fixtures" / "evidence"
+EVIDENCE = Path(__file__).resolve().parents[1] / "fixtures" / "evidence"
 
 
 def test_bash_history_scores_attack_chain() -> None:
     out = disk.parse_bash_history([EVIDENCE])
     assert "suspicious command(s) flagged" in out
-    assert "remote download" in out                       # wget http://...
-    assert "activity in /tmp" in out                      # /tmp/x.sh
-    assert "interactive root shell" in out                # sudo -i
+    assert "remote download" in out  # wget http://...
+    assert "activity in /tmp" in out  # /tmp/x.sh
+    assert "interactive root shell" in out  # sudo -i
     assert "cleared shell history (anti-forensics)" in out  # history -c
     # a benign recon line stays unflagged
     assert "   1: id" in out
@@ -45,7 +45,7 @@ def test_ld_preload_flags_world_writable() -> None:
 
 def test_diff_passwd_flags_backdoor_root() -> None:
     out = disk.diff_passwd([EVIDENCE])
-    assert "BACKDOOR ROOT ACCOUNT" in out          # support:x:0:0
+    assert "BACKDOOR ROOT ACCOUNT" in out  # support:x:0:0
     assert "support:uid=0" in out
     # baseline system accounts are NOT flagged
     assert "www-data:uid=33:gid=33:home=/var/www:shell=/usr/sbin/nologin\n" in out + "\n"
@@ -62,7 +62,7 @@ def test_setuid_flags_setuid_shell(tmp_path) -> None:
     binp.mkdir(parents=True)
     suid = binp / "bash"
     suid.write_text("#!/bin/sh\n")
-    os.chmod(suid, 0o4755)  # setuid + rwxr-xr-x
+    os.chmod(suid, 0o4755)  # noqa: S103 - setuid + rwxr-xr-x is the planted artifact
     # a normal file should not appear
     (tmp_path / "etc").mkdir()
     (tmp_path / "etc" / "hosts").write_text("127.0.0.1 localhost\n")

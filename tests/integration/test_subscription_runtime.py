@@ -16,7 +16,7 @@ import pytest
 from linuxir.agentsdk_runtime import MCP_SERVER_NAME, SubscriptionRuntime
 from linuxir.config import CaseConfig
 
-EVIDENCE = Path(__file__).parent / "fixtures" / "evidence"
+EVIDENCE = Path(__file__).resolve().parents[1] / "fixtures" / "evidence"
 
 
 @pytest.fixture
@@ -39,6 +39,7 @@ def _rebuild_tools(runtime: SubscriptionRuntime):
     gateway = runtime.gateway
     tools = []
     for spec in gateway.specs:
+
         @tool(spec.name, spec.description, spec.input_schema)
         async def handler(args: dict, _name: str = spec.name) -> dict:
             from linuxir.gateway import is_blocked

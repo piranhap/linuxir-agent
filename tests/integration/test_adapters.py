@@ -10,7 +10,7 @@ import pytest
 from linuxir.adapters import disk
 from linuxir.adapters.base import run_binary, summarize
 
-EVIDENCE = Path(__file__).parent / "fixtures" / "evidence"
+EVIDENCE = Path(__file__).resolve().parents[1] / "fixtures" / "evidence"
 
 
 def test_find_cron_persistence_surfaces_backdoor() -> None:
