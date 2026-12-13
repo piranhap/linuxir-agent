@@ -1,10 +1,72 @@
-# Evidence datasets
-
-What LinuxIR Agent was developed and tested against. See [[accuracy-report]] for results.
-
+---
+id: DESIGN-0002
+title: "Evidence datasets"
+status: Implemented
+author: Piranha
+created: 2026-06-09
 ---
 
-## 1. Bundled synthetic fixture (`tests/fixtures/evidence/`)
+<!-- markdownlint-disable-file MD025 MD041 -->
+
+# DESIGN-0002: Evidence datasets
+
+<!--toc:start-->
+<!-- markdownlint-capture -->
+<!-- markdownlint-disable MD013 -->
+- [Overview](#overview)
+- [Goals and Non-Goals](#goals-and-non-goals)
+  - [Goals](#goals)
+  - [Non-Goals](#non-goals)
+- [Background](#background)
+- [Detailed Design](#detailed-design)
+  - [1. Bundled synthetic fixture (tests/fixtures/evidence/)](#1-bundled-synthetic-fixture-testsfixturesevidence)
+  - [2. Public CTF — Master of DFIR — Phishing (real external dataset)](#2-public-ctf--master-of-dfir--phishing-real-external-dataset)
+  - [3. FOR577 log-experiment — multi-host Linux logs (real, used with permission)](#3-for577-log-experiment--multi-host-linux-logs-real-used-with-permission)
+- [API / Interface Changes](#api--interface-changes)
+- [Data Model](#data-model)
+- [Testing Strategy](#testing-strategy)
+- [Migration / Rollout Plan](#migration--rollout-plan)
+- [Open Questions](#open-questions)
+- [References](#references)
+<!-- markdownlint-restore -->
+<!--toc:end-->
+
+<!--docz:overview:start-->
+## Overview
+
+What LinuxIR Agent was developed and tested against. See [INV-0001](../investigation/0001-accuracy-report.md) for results.
+
+<!--docz:overview:end-->
+
+## Goals and Non-Goals
+
+<!--docz:goals:start-->
+### Goals
+
+- Exercise every tool offline with zero setup or API spend (bundled fixture).
+- Validate against real external evidence: a partial email + pcap set and a multi-host Linux log capture.
+- Keep every evidence set read-only, with zero mutations.
+
+<!--docz:goals:end-->
+
+<!--docz:non-goals:start-->
+### Non-Goals
+
+- Shipping raw restricted evidence: the FOR577 data is gitignored; only the run output is committed.
+
+<!--docz:non-goals:end-->
+
+<!--docz:background:start-->
+## Background
+
+<!-- Context, prior art, and any prerequisites -->
+
+<!--docz:background:end-->
+
+<!--docz:detailed-design:start-->
+## Detailed Design
+
+### 1. Bundled synthetic fixture (`tests/fixtures/evidence/`)
 
 A small, self-contained post-attack Linux tree that exercises every tool offline with **zero
 setup or API spend**. It encodes a coherent intrusion plus a deliberate hallucination:
@@ -30,11 +92,9 @@ Run it:
 uv run linuxir analyze --case cases/sample-case.yaml --offline
 ```
 
----
+### 2. Public CTF — *Master of DFIR — Phishing* (real external dataset)
 
-## 2. Public CTF — *Master of DFIR — Phishing* (real external dataset)
-
-Used for the real-evidence validation in [[accuracy-report]] §3. This is a **public** DFIR
+Used for the real-evidence validation in [INV-0001](../investigation/0001-accuracy-report.md) §3. This is a **public** DFIR
 challenge (the "强网杯 / Qiangwang Cup" *Master of DFIR — Phishing* scenario), not internal
 or course-restricted material — so the full run, including its audit logs, ships in the repo
 under `out/dfir-phishing/` for inspection. The evidence set is two files:
@@ -68,15 +128,13 @@ not fabrication).
   privilege-escalation/persistence/definitive-exfil as *unconfirmed at the endpoint*.
 
 > Integrity: `evidence/phishing/` is treated as read-only and was never written; confirmed by
-> the zero evidence-mutation count in [[accuracy-report]] §3 and the spoliation log.
+> the zero evidence-mutation count in [INV-0001](../investigation/0001-accuracy-report.md) §3 and the spoliation log.
 
----
-
-## 3. FOR577 *log-experiment* — multi-host Linux logs (real, used with permission)
+### 3. FOR577 *log-experiment* — multi-host Linux logs (real, used with permission)
 
 The largest and most representative dataset: the FOR577 "log-experiment" (Northbridge
 Financial) scenario — a real, multi-host Linux enterprise capture. **Used with the explicit
-permission of the data's author.** Validation results are in [[accuracy-report]] §3b; the
+permission of the data's author.** Validation results are in [INV-0001](../investigation/0001-accuracy-report.md) §3b; the
 full run ships at `out/for577/`. ~1.2 GB across 22 sources:
 
 - **20 Linux hosts** (`WEB-01`, `DB-01`, `DNS-01`, `BKP-01`, `MON-01`, and ~15 workstations),
@@ -105,4 +163,50 @@ uv run linuxir analyze --case cases/for577.yaml --auth subscription
 ```
 
 > Integrity: `evidence/for577/` is read-only and was never written (0 mutations,
-> [[accuracy-report]] §3b). The raw evidence is gitignored; only the run output is committed.
+> [INV-0001](../investigation/0001-accuracy-report.md) §3b). The raw evidence is gitignored; only the run output is committed.
+
+<!--docz:detailed-design:end-->
+
+<!--docz:api-changes:start-->
+## API / Interface Changes
+
+<!-- Public API surface changes, CLI changes, config changes -->
+
+<!--docz:api-changes:end-->
+
+<!--docz:data-model:start-->
+## Data Model
+
+<!-- Schema changes, storage considerations -->
+
+<!--docz:data-model:end-->
+
+<!--docz:testing:start-->
+## Testing Strategy
+
+Results for each dataset are in [INV-0001](../investigation/0001-accuracy-report.md); the FOR577 run is checked against ground truth in [INV-0002](../investigation/0002-for577-ground-truth.md).
+
+<!--docz:testing:end-->
+
+<!--docz:rollout:start-->
+## Migration / Rollout Plan
+
+<!-- How do we get from here to there safely? -->
+
+<!--docz:rollout:end-->
+
+<!--docz:open-questions:start-->
+## Open Questions
+
+<!-- Unresolved decisions or areas needing further investigation -->
+
+<!--docz:open-questions:end-->
+
+<!--docz:references:start-->
+## References
+
+- [INV-0001](../investigation/0001-accuracy-report.md) — accuracy & integrity report
+- [INV-0002](../investigation/0002-for577-ground-truth.md) — FOR577 run vs. ground truth
+- [RB-0001](../runbook/0001-usage.md) — usage & testing guide
+
+<!--docz:references:end-->

@@ -1,11 +1,25 @@
-site_name: LinuxIR Agent
 markdown_extensions:
-  - pymdownx.superfences
+    - pymdownx.superfences
 nav:
-  - Home: index.md
-  - ADRs: adr/README.md
-  - Design: design/README.md
-  - Implementation Plans: impl/README.md
-  - Investigations: investigation/README.md
-  - RFCs: rfc/README.md
-  - Runbooks: runbook/README.md
+    - Home: index.md
+    - ADRs:
+        - Overview: adr/README.md
+        - 'ADR-0001: src/linuxir as the single product core; cmd as a thin CLI shell': adr/0001-src-layout-and-thin-cli-shell.md
+    - Design:
+        - Overview: design/README.md
+        - 'DESIGN-0001: docz-style repo layout for linuxir': design/0001-docz-style-layout.md
+        - 'DESIGN-0002: Evidence datasets': design/0002-evidence-dataset.md
+    - Implementation Plans:
+        - Overview: impl/README.md
+        - 'IMPL-0001: migrate to docz-style layout': impl/0001-docz-style-migration.md
+        - 'IMPL-0002: Project hardening and repo hygiene': impl/0002-project-hardening-and-repo-hygiene.md
+    - Investigations:
+        - Overview: investigation/README.md
+        - 'INV-0001: Accuracy & integrity report': investigation/0001-accuracy-report.md
+        - 'INV-0002: FOR577 run vs. ground truth': investigation/0002-for577-ground-truth.md
+    - RFCs:
+        - Overview: rfc/README.md
+    - Runbooks:
+        - Overview: runbook/README.md
+        - 'RB-0001: LinuxIR Agent — Usage & Testing Guide': runbook/0001-usage.md
+site_name: LinuxIR Agent

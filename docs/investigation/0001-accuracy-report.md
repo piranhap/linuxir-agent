@@ -1,12 +1,89 @@
-# Accuracy & integrity report
+---
+id: INV-0001
+title: "Accuracy & integrity report"
+status: Concluded
+author: Piranha
+created: 2026-06-09
+---
+
+<!-- markdownlint-disable-file MD025 MD041 -->
+
+# INV-0001: Accuracy & integrity report
+
+<!--toc:start-->
+<!-- markdownlint-capture -->
+<!-- markdownlint-disable MD013 -->
+- [Question](#question)
+- [Hypothesis](#hypothesis)
+- [Context](#context)
+- [Approach](#approach)
+- [Environment](#environment)
+- [Findings](#findings)
+  - [1. Spoliation guarantee (machine-verified)](#1-spoliation-guarantee-machine-verified)
+  - [2. Anti-hallucination backstop (machine-verified on the fixture)](#2-anti-hallucination-backstop-machine-verified-on-the-fixture)
+  - [2b. Hypothesis-before-execution (machine-verified)](#2b-hypothesis-before-execution-machine-verified)
+  - [3. Real-evidence run #1 — public Master of DFIR — Phishing CTF](#3-real-evidence-run-1--public-master-of-dfir--phishing-ctf)
+  - [3b. Real-evidence run #2 — FOR577 log-experiment (multi-host Linux)](#3b-real-evidence-run-2--for577-log-experiment-multi-host-linux)
+  - [3b-GT. Ground-truth check (added after the run)](#3b-gt-ground-truth-check-added-after-the-run)
+  - [3c. Missed artifacts & false negatives (qualitative)](#3c-missed-artifacts--false-negatives-qualitative)
+- [Conclusion](#conclusion)
+  - [4. Methodology & honesty](#4-methodology--honesty)
+- [Recommendation](#recommendation)
+- [References](#references)
+<!-- markdownlint-restore -->
+<!--toc:end-->
+
+<!--docz:question:start-->
+## Question
+
+Can LinuxIR Agent's evidence-integrity and accuracy claims be machine-verified from the repository, rather than asserted by a prompt?
+
+<!--docz:question:end-->
+
+<!--docz:hypothesis:start-->
+## Hypothesis
+
+Evidence cannot be mutated, because the guarantee is enforced in Python at the dispatch layer rather than asserted by a prompt; and the auditor pass drops findings its cited tool output does not support.
+
+<!--docz:hypothesis:end-->
+
+<!--docz:context:start-->
+## Context
 
 This report documents what is **machine-verified** about LinuxIR Agent and what is **not
 claimed**. The headline guarantee — that evidence cannot be mutated — is enforced in Python
 and proven by a test suite, not asserted by a prompt.
 
----
+**Triggered by:** the need to back the agent's integrity and accuracy claims with reproducible evidence; datasets are described in [DESIGN-0002](../design/0002-evidence-dataset.md).
 
-## 1. Spoliation guarantee (machine-verified)
+<!--docz:context:end-->
+
+<!--docz:approach:start-->
+## Approach
+
+1. Replay write/delete/modify attempts through the spoliation harness (§1).
+2. Run the offline pipeline with a planted hallucination and check the auditor drops it (§2).
+3. Check the hypothesis-before-execution record on every tool call (§2b).
+4. Run the full pipeline on two real evidence sets and audit the results (§3, §3b).
+5. Correlate the FOR577 run against the dataset owner's ground truth (§3b-GT).
+
+<!--docz:approach:end-->
+
+<!--docz:environment:start-->
+## Environment
+
+| Component | Version / Value |
+| --------- | --------------- |
+| Synthetic fixture | `tests/fixtures/evidence/` |
+| Phishing CTF run | `out/dfir-phishing/` |
+| FOR577 run | `out/for577/` |
+
+<!--docz:environment:end-->
+
+<!--docz:findings:start-->
+## Findings
+
+### 1. Spoliation guarantee (machine-verified)
 
 The `ConstraintEnforcer` (`linuxir/guardrails/constraints.py`) vets every tool call at the
 `ToolGateway.dispatch` chokepoint *before* any subprocess or filesystem write runs. The
@@ -42,9 +119,7 @@ uv run pytest tests/test_spoliation.py -q     # 13 tests
 LLM pipeline attempted 6 out-of-scope/redirect/off-allowlist tool calls and the enforcer
 refused every one.
 
----
-
-## 2. Anti-hallucination backstop (machine-verified on the fixture)
+### 2. Anti-hallucination backstop (machine-verified on the fixture)
 
 Every finding must cite the verbatim tool output it rests on. A separate auditor pass
 (`agents/auditor.py`) judges each claim against that cited text — not the agent's prose — and
@@ -53,9 +128,7 @@ Every finding must cite the verbatim tool output it rests on. A separate auditor
 `tests/test_pipeline.py` asserts it is dropped before the report while the evidence-backed
 findings are confirmed. Full suite: **113 tests passing.**
 
----
-
-## 2b. Hypothesis-before-execution (machine-verified)
+### 2b. Hypothesis-before-execution (machine-verified)
 
 Every tool call carries a mandatory `hypothesis` field — the agent must state, *before* the
 tool runs, what it expects to find. The gateway records that expectation on the
@@ -72,12 +145,10 @@ Reproduce:
 uv run pytest tests/test_hypothesis.py -q
 ```
 
----
-
-## 3. Real-evidence run #1 — public *Master of DFIR — Phishing* CTF
+### 3. Real-evidence run #1 — public *Master of DFIR — Phishing* CTF
 
 The full multi-agent pipeline was run against a **public** DFIR challenge (the
-"强网杯 / Qiangwang Cup" phishing scenario — email + pcap; see [[evidence-dataset]]). The
+"强网杯 / Qiangwang Cup" phishing scenario — email + pcap; see [DESIGN-0002](../design/0002-evidence-dataset.md)). The
 complete run ships in the repo at `out/dfir-phishing/` (audit logs + vault), so every number
 below is reproducible by inspection. Results:
 
@@ -113,14 +184,12 @@ explicitly flagged privilege escalation, persistence, and definitive exfiltratio
 *unconfirmed at the endpoint* rather than inventing them — exactly the honesty this report
 is meant to demonstrate.
 
----
-
-## 3b. Real-evidence run #2 — FOR577 *log-experiment* (multi-host Linux)
+### 3b. Real-evidence run #2 — FOR577 *log-experiment* (multi-host Linux)
 
 A second run against a larger, genuinely **multi-host Linux** dataset: the FOR577
 "log-experiment" (Northbridge Financial) scenario — 20 hosts of per-user `bash_history` +
 `syslog`, a `WEB-01` web-access log, and two Zeek sensors (`conn`/`dns`/`http`/`files`/
-`ssl`/`x509`), ~1.2 GB (used with the data author's permission; see [[evidence-dataset]]).
+`ssl`/`x509`), ~1.2 GB (used with the data author's permission; see [DESIGN-0002](../design/0002-evidence-dataset.md)).
 The full run ships at `out/for577/`. Results:
 
 | Metric | Value |
@@ -157,23 +226,19 @@ established from logs alone, and the agent said so (LOW confidence) rather than 
 > aborting the investigation — a finding the auditor cannot reach is left *unverified for
 > human review*, never silently confirmed.
 
----
-
-## 3b-GT. Ground-truth check (added after the run)
+### 3b-GT. Ground-truth check (added after the run)
 
 The dataset owner's answer key was later obtained and this run correlated against it in
-[[for577-ground-truth]]. It **confirms** the Day-2 theft chain above (WEB-01 root → `/etc/shadow`
+[INV-0002](../investigation/0002-for577-ground-truth.md). It **confirms** the Day-2 theft chain above (WEB-01 root → `/etc/shadow`
 + `cms_ro:Winter2026!` → DB dump → exfil to `mosaic-metrics.net`) and the honesty behaviors — but
 also shows the **`23.72.209.230` "bulk exfiltration" finding is a false positive** (benign
 `svc_backup` backup-verification traffic, a planted red herring) that the auditor did **not** drop.
 Treat that indicator as **retracted**: the auditor grounds a claim against its *cited* output but
 does not yet baseline normal/CDN traffic. The biggest false negative was the entire Day-1
 web-server compromise (webshell + reverse-shell C2 to `103.27.202.92`), honestly reported as
-LOW-confidence initial access. Full wins/gaps: [[for577-ground-truth]].
+LOW-confidence initial access. Full wins/gaps: [INV-0002](../investigation/0002-for577-ground-truth.md).
 
----
-
-## 3c. Missed artifacts & false negatives (qualitative)
+### 3c. Missed artifacts & false negatives (qualitative)
 
 False positives (this report's focus so far) are only half the accuracy picture; this section
 documents the **false-negative** side honestly. Because two of the three datasets have no
@@ -210,12 +275,17 @@ visible in the audit trail; self-correction pivots stop an empty result from bei
 `requires_human_review` rather than silently dropped. These reduce — but do not eliminate —
 false negatives, and we do not claim a recall figure.
 
----
+<!--docz:findings:end-->
 
-## 4. Methodology & honesty
+<!--docz:conclusion:start-->
+## Conclusion
+
+**Answer:** Yes, for integrity and the auditor backstop; accuracy is not fully quantified. The spoliation guarantee, the auditor backstop, and the hypothesis-before-execution record are machine-verified and held on real evidence (0 mutations). Recall and false-positive rates are not quantified, and ground truth shows one auditor-confirmed false positive (`23.72.209.230`), now retracted.
+
+### 4. Methodology & honesty
 
 - **Read-only by construction.** Evidence is treated as read-only; the enforcement is code
-  at the dispatch layer, independent of the (untrusted) model. See [[architecture]].
+  at the dispatch layer, independent of the (untrusted) model. See [architecture](../architecture.svg).
 - **Graceful degradation.** Tools whose binaries are absent (volatility3, tshark, …) return
   a structured "unavailable" result; affected analyses are *incomplete*, never fabricated.
 - **Threat-intel is local-first / no egress by default.** External lookups
@@ -224,3 +294,20 @@ false negatives, and we do not claim a recall figure.
   ground-truth datasets and are deliberately **not** asserted here. The verified claims are
   the spoliation guarantee, the auditor backstop behavior, and the real-run audit trail
   above — all reproducible from the repo.
+
+<!--docz:conclusion:end-->
+
+<!--docz:recommendation:start-->
+## Recommendation
+
+Baseline normal/CDN traffic before asserting external exfiltration, and give web-tier evidence a first-class agent; see the takeaways in [INV-0002](../investigation/0002-for577-ground-truth.md).
+
+<!--docz:recommendation:end-->
+
+<!--docz:references:start-->
+## References
+
+- [DESIGN-0002](../design/0002-evidence-dataset.md) — evidence datasets
+- [INV-0002](../investigation/0002-for577-ground-truth.md) — FOR577 run vs. ground truth
+
+<!--docz:references:end-->
