@@ -12,6 +12,7 @@ to a subprocess that bypasses ``enforcer.check``.
 
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -22,6 +23,8 @@ from .config import CaseConfig
 from .findings import Finding
 from .guardrails.constraints import ConstraintEnforcer, SpoliationViolation
 from .selfcorrect import Correction, recovery_hint
+
+logger = logging.getLogger(__name__)
 
 BLOCKED_PREFIX = "BLOCKED by ConstraintEnforcer:"
 
@@ -64,6 +67,9 @@ class ToolContext:
     audit: JSONLAuditLogger
     findings: list[Finding] = field(default_factory=list)
     corrections: list[Correction] = field(default_factory=list)
+    # Set by ToolGateway.dispatch() before a handler runs, so handlers can tie their
+    # records (e.g. findings) back to the audited tool call.
+    current_tool_call_id: str | None = None
 
 
 # A handler receives the validated tool input and the shared context, returns text.
@@ -146,7 +152,6 @@ class ToolGateway:
         only); it is attributed to every tool call that turn emitted in the audit log.
         """
         call_id = str(uuid.uuid4())
-        self.context.current_tool_call_id = call_id
 
         # The hypothesis travels in the tool input (every schema carries the field); pull it
         # out here so it is recorded *before* execution and never reaches the handler.
@@ -177,11 +182,17 @@ class ToolGateway:
             self.audit.log_spoliation(
                 tool=tool_name, tool_input=tool_input, reason=exc.reason, agent=agent
             )
+            logger.warning("blocked %s (agent=%s): %s", tool_name, agent, exc.reason)
             return f"{BLOCKED_PREFIX} {exc.reason}"
 
         # Permitted — run the handler. (spec is non-None here: unregistered tools are
-        # rejected by the enforcer above.)
-        assert spec is not None
+        # rejected by the enforcer above. Checked explicitly, not with assert, so the
+        # invariant survives `python -O`.)
+        if spec is None:
+            raise RuntimeError(f"unregistered tool '{tool_name}' passed the enforcer")
+        # Handlers read the id to tie their records (e.g. findings) to this audited call;
+        # it is cleared afterwards so nothing outside dispatch() inherits a stale id.
+        self.context.current_tool_call_id = call_id
         try:
             result = spec.handler(tool_input, self.context)
         except Exception as exc:  # noqa: BLE001 — adapter errors are reported, not fatal
@@ -195,7 +206,10 @@ class ToolGateway:
                 hypothesis=hypothesis,
                 usage=usage,
             )
+            logger.info("tool error in %s (agent=%s): %r", tool_name, agent, exc)
             return f"[tool error] {tool_name}: {exc!r}"
+        finally:
+            self.context.current_tool_call_id = None
 
         result = result if isinstance(result, str) else str(result)
         self.audit.log_call(
@@ -214,7 +228,9 @@ class ToolGateway:
         if correction := recovery_hint(tool_name, result):
             self.context.corrections.append(correction)
             self.audit.log_event(
-                kind="self_correction", agent=agent, tool=tool_name,
+                kind="self_correction",
+                agent=agent,
+                tool=tool_name,
                 trigger=correction.trigger,
             )
             result = f"{result}\n\n[self-correction] {correction.hint}"

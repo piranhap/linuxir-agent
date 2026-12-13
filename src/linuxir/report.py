@@ -82,16 +82,20 @@ def write_final_report(result: InvestigationResult) -> Path:
         pct = f"{(100 * n / total):.1f}%" if total else "0.0%"
         lines.append(f"| {level} | {n} | {pct} |")
 
-    lines.append(f"\n**{total} confirmed findings.** "
-                 f"{sum(1 for f in confirmed if f.requires_human_review)} flagged for human review. "
-                 f"{len(dropped)} findings dropped by the auditor (see below).\n")
+    lines.append(
+        f"\n**{total} confirmed findings.** "
+        f"{sum(1 for f in confirmed if f.requires_human_review)} flagged for human review. "
+        f"{len(dropped)} findings dropped by the auditor (see below).\n"
+    )
 
     lines.append("## Key deliverables\n")
     lines.append("- **Mandatory IR answers:** [[compromise-answers]]")
     lines.append("- **IOC / IOA / TTP:** [[ioc-ttp]]")
     lines.append("- **Recommendations:** [[recommendations]]")
-    lines.append("- **Attacker profile:** [[attacker-profile]] · **Timeline:** [[timeline]] · "
-                 "**Narrative:** [[narrative]]")
+    lines.append(
+        "- **Attacker profile:** [[attacker-profile]] · **Timeline:** [[timeline]] · "
+        "**Narrative:** [[narrative]]"
+    )
     if result.expert is not None:
         lines.append("- **Expert analysis:** [[analysis-polished]]")
     lines.append("")
@@ -116,8 +120,10 @@ def write_final_report(result: InvestigationResult) -> Path:
         lines.append("\n## Expert analysis & threat intel\n")
         lines.append("_Senior IR-expert review — full narrative in [[analysis-polished]]._\n")
         lines.append(f"**MITRE ATT&CK coverage:** {', '.join(e.mitre_techniques) or '—'}\n")
-        lines.append(f"**Threat-intel IOCs:** {len(e.ioc_matches)} enriched, "
-                     f"{len(notable)} notable (malicious/suspicious).\n")
+        lines.append(
+            f"**Threat-intel IOCs:** {len(e.ioc_matches)} enriched, "
+            f"{len(notable)} notable (malicious/suspicious).\n"
+        )
         if e.ioc_matches:
             lines.append("| indicator | kind | verdict | detail |")
             lines.append("|---|---|---|---|")
@@ -129,8 +135,10 @@ def write_final_report(result: InvestigationResult) -> Path:
     lines.append("\n## Auditor-dropped findings (transparency)\n")
     if dropped:
         for f in dropped:
-            lines.append(f"- **{f.title}** (`{f.id}`, from {f.agent}) — dropped: "
-                         f"{f.audit_note} _(risk: {f.hallucination_risk})_")
+            lines.append(
+                f"- **{f.title}** (`{f.id}`, from {f.agent}) — dropped: "
+                f"{f.audit_note} _(risk: {f.hallucination_risk})_"
+            )
     else:
         lines.append("_No findings were dropped._")
 

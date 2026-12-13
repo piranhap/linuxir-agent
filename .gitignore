@@ -7,7 +7,7 @@ docs/demo-script*.md
 !.env.template
 
 # Investigation output workspaces (ephemeral) — except the committed sample run, kept so
-# the real-evidence results in docs/accuracy-report.md are reproducible by inspection.
+# the real-evidence results in docs/investigation/0001-accuracy-report.md are reproducible by inspection.
 /out/*
 !/out/dfir-phishing/
 !/out/for577/
@@ -20,3 +20,15 @@ __pycache__/
 *.egg-info/
 dfir-labs/
 evidence/
+
+# Build, coverage and tool caches
+dist/
+build/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.ruff_cache/
+.ty_cache/
+.mypy_cache/
+*.cdx.json

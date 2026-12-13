@@ -43,6 +43,7 @@ def messages_ask(client: Any, model: str = MODEL_AUDITOR) -> Ask:
 
     return ask
 
+
 _AUDIT_SYSTEM = """\
 You are a forensic finding auditor. You are given an analyst's CLAIM and the verbatim TOOL
 OUTPUT they cited as evidence. Judge ONLY whether the tool output substantiates the claim.
@@ -139,7 +140,9 @@ def audit_findings(
         f.confirmed = verdict.supported
 
         # Downgrade (never silently upgrade) confidence on the auditor's advice.
-        if verdict.suggested_confidence and _rank(verdict.suggested_confidence) < _rank(f.confidence):
+        if verdict.suggested_confidence and _rank(verdict.suggested_confidence) < _rank(
+            f.confidence
+        ):
             f.confidence = verdict.suggested_confidence
 
         if f.confidence == Confidence.LOW or verdict.risk in (

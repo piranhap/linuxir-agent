@@ -79,12 +79,12 @@
       <label for="context">Case context</label>
       <textarea id="context" placeholder="What prompted the engagement? Symptoms, timeframe, scope..."></textarea>
 
-      <label>Evidence paths * <span class="hint">(mounted image dir, memory capture, log file/dir, or pcap — read-only)</span></label>
+      <label>Evidence paths * <span class="hint">(a path inside $EVIDENCE_ROOT, relative or absolute: mounted image dir, memory capture, log file/dir, or pcap — read-only)</span></label>
       <div id="evidence"></div>
       <button type="button" class="icon" id="addEv">+ add path</button>
 
-      <label for="workspace">Workspace <span class="hint">(optional — defaults to $CASE_DIR/&lt;case_id&gt;)</span></label>
-      <input id="workspace" placeholder="./out/my-case" />
+      <label for="workspace">Workspace <span class="hint">(optional — a path inside $CASE_DIR; defaults to $CASE_DIR/&lt;case_id&gt;)</span></label>
+      <input id="workspace" placeholder="my-case" />
 
       <div class="actions">
         <button type="submit" class="primary" id="submit">Create case</button>
@@ -110,7 +110,7 @@ const ev = document.getElementById('evidence');
 function addEvRow(val='') {
   const row = document.createElement('div');
   row.className = 'ev-row';
-  row.innerHTML = `<input type="text" placeholder="/mnt/evidence" value="${val}">
+  row.innerHTML = `<input type="text" placeholder="host1/disk" value="${val}">
                    <button type="button" class="icon">−</button>`;
   row.querySelector('button').onclick = () => row.remove();
   ev.appendChild(row);

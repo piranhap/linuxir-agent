@@ -1,0 +1,36 @@
+# actions/labeler config (v5+ format). Paths -> PR labels.
+# GitHub creates a missing label on first use with a default colour and no
+# description; create `tests`, `ci`, `dependencies`, `web` up front to set them.
+
+documentation:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "docs/**"
+          - "**/*.md"
+
+forensic-integrity:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "src/linuxir/guardrails/**"
+          - "src/linuxir/gateway.py"
+
+tests:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "tests/**"
+
+ci:
+  - changed-files:
+      - any-glob-to-any-file:
+          - ".github/**"
+
+dependencies:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "pyproject.toml"
+          - "uv.lock"
+
+web:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "src/linuxir/web/**"

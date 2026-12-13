@@ -1,0 +1,81 @@
+name: Bug report
+description: Something in linuxir behaves incorrectly.
+title: "bug: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. **Security issues** (anything that could let a tool call
+        bypass `ToolGateway.dispatch` / `ConstraintEnforcer`, mutate evidence, or let
+        evidence content steer the agent into misusing tools) must be reported privately:
+        see [SECURITY.md](https://github.com/piranhap/linuxir-agent/blob/main/SECURITY.md).
+
+        Do not paste real evidence, credentials, or case data from a live investigation.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - CLI
+        - Library API
+        - Web GUI
+        - Adapter (disk, logs, memory, network, zeek, intel, web)
+        - Agents / orchestration
+        - Guardrails / gateway
+        - Report output
+        - Docs
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you saw, including the full error or traceback.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Ideally a command against `cases/sample-case.yaml` or a synthetic fixture.
+      placeholder: |
+        uv run linuxir analyze --case cases/sample-case.yaml --offline
+    validations:
+      required: true
+  - type: dropdown
+    id: forensic
+    attributes:
+      label: Does this affect findings or evidence integrity?
+      options:
+        - "No"
+        - "Wrong or missing findings (accuracy)"
+        - "Possible evidence mutation or guardrail bypass (report privately instead)"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: linuxir version or commit
+      placeholder: "0.1.0 / abc1234"
+    validations:
+      required: true
+  - type: input
+    id: python
+    attributes:
+      label: Python version and OS
+      placeholder: "3.12.8 on Ubuntu 24.04"
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else

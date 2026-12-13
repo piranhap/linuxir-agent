@@ -15,8 +15,12 @@ import re
 from ..findings import Finding
 from .reporter import _TS, categorize
 
-_MONTHS = {m: i for i, m in enumerate(
-    ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], 1)}
+_MONTHS = {
+    m: i
+    for i, m in enumerate(
+        ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], 1
+    )
+}
 
 _SENTINEL = (99, 99, 99, 99, 99)
 
@@ -30,8 +34,10 @@ def _normalize(syslog: str, epoch: str, iso: str) -> tuple[tuple[int, ...], str]
     if epoch:
         try:
             d = _dt.datetime.fromtimestamp(int(epoch), tz=_dt.UTC)
-            return ((d.month, d.day, d.hour, d.minute, d.second),
-                    f"{d:%Y-%m-%d %H:%M:%S}Z (epoch {epoch})")
+            return (
+                (d.month, d.day, d.hour, d.minute, d.second),
+                f"{d:%Y-%m-%d %H:%M:%S}Z (epoch {epoch})",
+            )
         except (ValueError, OSError):
             return (_SENTINEL, f"epoch {epoch}")
     if iso:
@@ -50,9 +56,13 @@ def _earliest(f: Finding) -> tuple[tuple[int, ...], str] | None:
 
 
 def build_timeline(result) -> str:
-    out = ["# Timeline (reconstructed)\n",
-           ("_Times scraped from the tool output each finding cites; normalized for ordering "
-           "within the case. Precise timestamps are in the cited output of each finding._\n")]
+    out = [
+        "# Timeline (reconstructed)\n",
+        (
+            "_Times scraped from the tool output each finding cites; normalized for ordering "
+            "within the case. Precise timestamps are in the cited output of each finding._\n"
+        ),
+    ]
     dated, undated = [], []
     for f in result.confirmed_findings:
         e = _earliest(f)
@@ -62,8 +72,9 @@ def build_timeline(result) -> str:
             undated.append(f)
     dated.sort(key=lambda x: x[0][0])
     out.append("## Chronological\n")
-    out += [f"- **{e[1]}** — {f.title} _([[analysis-{f.agent}]])_" for e, f in dated] \
-        or ["- _(no timestamped findings)_"]
+    out += [f"- **{e[1]}** — {f.title} _([[analysis-{f.agent}]])_" for e, f in dated] or [
+        "- _(no timestamped findings)_"
+    ]
     if undated:
         out.append("\n## Undated findings\n")
         out += [f"- {f.title} _([[analysis-{f.agent}]])_" for f in undated]
@@ -87,8 +98,10 @@ def build_narrative(result) -> str:
         out.append(expert_narr + "\n")
     else:
         out.append("_(No expert narrative available; see findings and [[timeline]].)_\n")
-    out.append("See [[attacker-profile]], [[timeline]], and [[compromise-answers]] for the "
-               "structured assessment.\n")
+    out.append(
+        "See [[attacker-profile]], [[timeline]], and [[compromise-answers]] for the "
+        "structured assessment.\n"
+    )
     out.append("\n[[report|← back to report]]\n")
     return "\n".join(out)
 
@@ -100,28 +113,48 @@ def build_attacker_profile(result) -> str:
     notable = result.expert.notable_iocs() if result.expert else []
 
     # Crude sophistication heuristic from breadth of the kill chain.
-    depth = sum(bool(cats[c]) for c in
-                ("initial_access", "privilege_escalation", "persistence",
-                 "exfiltration", "antiforensics", "lateral"))
-    level = ("Advanced — full kill chain with evasion" if depth >= 5 else
-             "Capable — multi-stage, objective-driven" if depth >= 3 else
-             "Limited — narrow activity observed")
+    depth = sum(
+        bool(cats[c])
+        for c in (
+            "initial_access",
+            "privilege_escalation",
+            "persistence",
+            "exfiltration",
+            "antiforensics",
+            "lateral",
+        )
+    )
+    level = (
+        "Advanced — full kill chain with evasion"
+        if depth >= 5
+        else "Capable — multi-stage, objective-driven"
+        if depth >= 3
+        else "Limited — narrow activity observed"
+    )
 
-    objective = ("Data theft / exfiltration" if cats["exfiltration"] else
-                 "Persistent access" if cats["persistence"] else
-                 "Access / reconnaissance")
+    objective = (
+        "Data theft / exfiltration"
+        if cats["exfiltration"]
+        else "Persistent access"
+        if cats["persistence"]
+        else "Access / reconnaissance"
+    )
 
-    out = ["# Attacker profile\n",
-           f"- **Assessed sophistication:** {level}",
-           f"- **Apparent objective:** {objective}",
-           f"- **Kill-chain stages observed:** {', '.join(present) or 'none'}",
-           f"- **ATT&CK techniques:** {', '.join(mitre) or '—'}",
-           "- **Notable indicators:** "
-           + (", ".join(f"`{m.indicator}` ({m.verdict})" for m in notable) if notable else "none"),
-           ""]
+    out = [
+        "# Attacker profile\n",
+        f"- **Assessed sophistication:** {level}",
+        f"- **Apparent objective:** {objective}",
+        f"- **Kill-chain stages observed:** {', '.join(present) or 'none'}",
+        f"- **ATT&CK techniques:** {', '.join(mitre) or '—'}",
+        "- **Notable indicators:** "
+        + (", ".join(f"`{m.indicator}` ({m.verdict})" for m in notable) if notable else "none"),
+        "",
+    ]
     if cats["antiforensics"]:
-        out.append("- **Tradecraft:** demonstrated anti-forensic / log-tampering behavior — "
-                   "treat host logs as partially untrustworthy.")
+        out.append(
+            "- **Tradecraft:** demonstrated anti-forensic / log-tampering behavior — "
+            "treat host logs as partially untrustworthy."
+        )
     if cats["lateral"]:
         out.append("- **Scope:** lateral movement indicated — likely not confined to this host.")
     out.append("\n[[report|← back to report]]\n")

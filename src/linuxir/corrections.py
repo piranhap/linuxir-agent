@@ -45,7 +45,7 @@ def distill(result: InvestigationResult) -> None:
         record(
             cdir,
             f"Auditor dropped '{f.id}'",
-            f"Agent `{f.agent}` asserted \"{f.title}\" but the auditor judged it "
+            f'Agent `{f.agent}` asserted "{f.title}" but the auditor judged it '
             f"unsupported by the cited tool output: {f.audit_note}. "
             "Lesson: claims must be grounded in verbatim tool output, not inference.",
         )

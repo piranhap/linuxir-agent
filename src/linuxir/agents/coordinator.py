@@ -15,6 +15,7 @@ remains a full LLM loop over the gated tool gateway. It:
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 from concurrent.futures import ThreadPoolExecutor
@@ -44,13 +45,17 @@ _PCAP_EXT = {".pcap", ".pcapng", ".cap"}
 _IP_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 # Usernames from home directories / SSH-key paths / sudo lines — the cross-artifact link
 # that pure IP correlation misses (e.g. an insider acting across disk and log evidence).
-_USER_RE = re.compile(r"(?:/home/([a-z_][a-z0-9_\-]{1,31})\b|"
-                      r"\buser[= ]([a-z_][a-z0-9_\-]{1,31})\b|"
-                      r"\bfor user ([a-z_][a-z0-9_\-]{1,31})\b)")
+_USER_RE = re.compile(
+    r"(?:/home/([a-z_][a-z0-9_\-]{1,31})\b|"
+    r"\buser[= ]([a-z_][a-z0-9_\-]{1,31})\b|"
+    r"\bfor user ([a-z_][a-z0-9_\-]{1,31})\b)"
+)
 
 # ~3 GB headroom per specialist: the memory (Volatility3) and disk (plaso) agents are the
 # heavy hitters, and the host OS + SIFT baseline already claims ~1.5 GB.
 _GB_PER_SPECIALIST = 3.0
+
+logger = logging.getLogger(__name__)
 
 
 def _total_ram_gb() -> float:
@@ -94,8 +99,8 @@ class InvestigationResult:
     confirmed_findings: list[Finding] = field(default_factory=list)
     correlations: list[str] = field(default_factory=list)
     self_corrections: list = field(default_factory=list)  # Correction entries applied
-    iterations: int = 0          # how many orchestration iterations ran
-    partial: bool = False        # True if max_iterations hit before stabilizing
+    iterations: int = 0  # how many orchestration iterations ran
+    partial: bool = False  # True if max_iterations hit before stabilizing
     expert: ExpertResult | None = None  # IR-expert review + threat-intel enrichment
 
 
@@ -124,21 +129,36 @@ class Coordinator:
     def _build_plan(self) -> list[tuple[Any, str]]:
         roots = ", ".join(str(p) for p in self.case.evidence_scope)
         plan: list[tuple[Any, str]] = [
-            (make_disk_agent(),
-             (f"Evidence is mounted at: {roots}. Find all host-based persistence and "
-             "on-disk attacker artifacts, then record findings.")),
-            (make_log_agent(),
-             (f"Evidence is mounted at: {roots}. Reconstruct the intrusion timeline from "
-             "auth.log and the users' .bash_history; correlate source IPs to commands; "
-             "record findings.")),
+            (
+                make_disk_agent(),
+                (
+                    f"Evidence is mounted at: {roots}. Find all host-based persistence and "
+                    "on-disk attacker artifacts, then record findings."
+                ),
+            ),
+            (
+                make_log_agent(),
+                (
+                    f"Evidence is mounted at: {roots}. Reconstruct the intrusion timeline from "
+                    "auth.log and the users' .bash_history; correlate source IPs to commands; "
+                    "record findings."
+                ),
+            ),
         ]
         mem = self._find_by_ext(_MEMORY_EXT)
         if mem:
-            plan.append((make_memory_agent(),
-                         (f"A memory image is available at {mem}. Analyze it for injected "
-                         "code, suspicious processes, and live connections; record findings.")))
+            plan.append(
+                (
+                    make_memory_agent(),
+                    (
+                        f"A memory image is available at {mem}. Analyze it for injected "
+                        "code, suspicious processes, and live connections; record findings."
+                    ),
+                )
+            )
         pcap = self._find_by_ext(_PCAP_EXT)
         from ..adapters.discover import discover as _discover
+
         zeek = bool(_discover(self.case.evidence_scope, ("conn.json",)))
         if pcap or zeek:
             src = []
@@ -146,12 +166,18 @@ class Coordinator:
                 src.append(f"a packet capture at {pcap}")
             if zeek:
                 src.append("Zeek JSON logs (conn/http/dns/files)")
-            plan.append((make_network_agent(),
-                         (f"Network telemetry is available ({' and '.join(src)}). Identify "
-                         "attacker/external IPs, C2 beaconing, data exfiltration, and "
-                         "transferred-file hash IOCs; use the zeek_* tools for the JSON "
-                         "logs (zeek_conn_summary with focus_ip to trace a suspect IP). "
-                         "Record findings.")))
+            plan.append(
+                (
+                    make_network_agent(),
+                    (
+                        f"Network telemetry is available ({' and '.join(src)}). Identify "
+                        "attacker/external IPs, C2 beaconing, data exfiltration, and "
+                        "transferred-file hash IOCs; use the zeek_* tools for the JSON "
+                        "logs (zeek_conn_summary with focus_ip to trace a suspect IP). "
+                        "Record findings."
+                    ),
+                )
+            )
         return plan
 
     def _run_one_specialist(self, agent: Any, task: str) -> tuple[AgentResult, list]:
@@ -165,18 +191,23 @@ class Coordinator:
         gateway = ToolGateway(self.case, self.audit)
         gateway.register_all(build_tools())
         self.audit.log_agent_message(
-            sender="orchestrator", receiver=agent.name,
-            msg_type="task_assignment", payload={"task": task[:200]},
+            sender="orchestrator",
+            receiver=agent.name,
+            msg_type="task_assignment",
+            payload={"task": task[:200]},
         )
         self.audit.log_event(kind="agent_start", agent=agent.name)
         res = agent.run(self.client, gateway, task)
         for f in res.findings:
             if f.agent is None:
                 f.agent = agent.name
-        self.audit.log_event(kind="agent_done", agent=agent.name, turns=res.turns,
-                             findings=len(res.findings))
+        self.audit.log_event(
+            kind="agent_done", agent=agent.name, turns=res.turns, findings=len(res.findings)
+        )
         self.audit.log_agent_message(
-            sender=agent.name, receiver="orchestrator", msg_type="finding_update",
+            sender=agent.name,
+            receiver="orchestrator",
+            msg_type="finding_update",
             payload={"count": len(res.findings), "ids": [f.id for f in res.findings]},
         )
         return res, list(gateway.context.corrections)
@@ -192,11 +223,14 @@ class Coordinator:
         plan = self._build_plan()
         workers = _specialist_concurrency(len(plan))
         if workers < len(plan):
-            self.audit.log_event(kind="concurrency_capped", specialists=len(plan),
-                                 workers=workers, ram_gb=round(_total_ram_gb(), 1))
+            self.audit.log_event(
+                kind="concurrency_capped",
+                specialists=len(plan),
+                workers=workers,
+                ram_gb=round(_total_ram_gb(), 1),
+            )
         with ThreadPoolExecutor(max_workers=workers) as ex:
-            futures = [ex.submit(self._run_one_specialist, agent, task)
-                       for agent, task in plan]
+            futures = [ex.submit(self._run_one_specialist, agent, task) for agent, task in plan]
             for fut in futures:  # collect in submission order for deterministic output
                 res, corrections = fut.result()
                 result.agent_results.append(res)
@@ -206,26 +240,43 @@ class Coordinator:
     def _run_expert_pass(self, result: InvestigationResult) -> None:
         """Senior IR-expert review + threat-intel enrichment over the confirmed findings."""
         self.audit.log_agent_message(
-            sender="orchestrator", receiver="ir_expert", msg_type="task_assignment",
-            payload={"confirmed": len(result.confirmed_findings)})
+            sender="orchestrator",
+            receiver="ir_expert",
+            msg_type="task_assignment",
+            payload={"confirmed": len(result.confirmed_findings)},
+        )
         ask = messages_ask(self.client, MODEL_EXPERT)
         result.expert = expert_enrich(
-            ask, result.confirmed_findings, audit=self.audit,
-            correlations=result.correlations, reanalysis_allowed=not self._reanalysis_done)
+            ask,
+            result.confirmed_findings,
+            audit=self.audit,
+            correlations=result.correlations,
+            reanalysis_allowed=not self._reanalysis_done,
+        )
         (self.case.vault_path / "analysis-polished.md").write_text(
-            result.expert.polished_markdown, encoding="utf-8")
-        self.audit.log_event(kind="agent_done", agent="ir_expert",
-                             iocs=len(result.expert.ioc_matches),
-                             reanalysis=result.expert.requests_reanalysis)
+            result.expert.polished_markdown, encoding="utf-8"
+        )
+        self.audit.log_event(
+            kind="agent_done",
+            agent="ir_expert",
+            iocs=len(result.expert.ioc_matches),
+            reanalysis=result.expert.requests_reanalysis,
+        )
         self.audit.log_agent_message(
-            sender="ir_expert", receiver="orchestrator", msg_type="intel_match",
-            payload={"iocs": len(result.expert.ioc_matches),
-                     "notable": len(result.expert.notable_iocs()),
-                     "mitre": result.expert.mitre_techniques})
+            sender="ir_expert",
+            receiver="orchestrator",
+            msg_type="intel_match",
+            payload={
+                "iocs": len(result.expert.ioc_matches),
+                "notable": len(result.expert.notable_iocs()),
+                "mitre": result.expert.mitre_techniques,
+            },
+        )
 
     def _append_self_learning(self, title: str, detail: str) -> None:
         """Append a self-learning entry (inline to avoid importing corrections.py = cycle)."""
         from datetime import datetime
+
         log = self.case.corrections_dir / "self-learning-log.md"
         log.parent.mkdir(parents=True, exist_ok=True)
         prefix = "# Self-learning log\n" if not log.exists() or log.stat().st_size == 0 else ""
@@ -242,15 +293,21 @@ class Coordinator:
     def run(self) -> InvestigationResult:
         result = InvestigationResult(case=self.case)
         roots = ", ".join(str(p) for p in self.case.evidence_scope)
-        self.audit.log_event(kind="investigation_start", case=self.case.case_id,
-                             evidence=roots, max_iterations=self.max_iterations)
+        self.audit.log_event(
+            kind="investigation_start",
+            case=self.case.case_id,
+            evidence=roots,
+            max_iterations=self.max_iterations,
+        )
 
         for iteration in range(1, self.max_iterations + 1):
             result.iterations = iteration
+            logger.info("iteration %d/%d", iteration, self.max_iterations)
             # Read the corrections log BEFORE acting — close the learning loop.
             prior = self._read_prior_corrections()
-            self.audit.log_event(kind="iteration_start", iteration=iteration,
-                                 prior_corrections_chars=len(prior))
+            self.audit.log_event(
+                kind="iteration_start", iteration=iteration, prior_corrections_chars=len(prior)
+            )
 
             # Specialists + auditor run once; findings are then fixed. Subsequent
             # iterations re-correlate and re-run the expert with the learned context.
@@ -258,14 +315,23 @@ class Coordinator:
                 self._run_specialists_parallel(result)
                 ask = messages_ask(self.client, MODEL_AUDITOR)
                 self.audit.log_agent_message(
-                    sender="orchestrator", receiver="auditor", msg_type="audit_request",
-                    payload={"findings": len(result.all_findings)})
+                    sender="orchestrator",
+                    receiver="auditor",
+                    msg_type="audit_request",
+                    payload={"findings": len(result.all_findings)},
+                )
                 result.confirmed_findings = audit_findings(
-                    ask, result.all_findings, audit=self.audit)
+                    ask, result.all_findings, audit=self.audit
+                )
                 self.audit.log_agent_message(
-                    sender="auditor", receiver="orchestrator", msg_type="finding_update",
-                    payload={"confirmed": len(result.confirmed_findings),
-                             "dropped": len(result.all_findings) - len(result.confirmed_findings)})
+                    sender="auditor",
+                    receiver="orchestrator",
+                    msg_type="finding_update",
+                    payload={
+                        "confirmed": len(result.confirmed_findings),
+                        "dropped": len(result.all_findings) - len(result.confirmed_findings),
+                    },
+                )
 
             # Correlate confirmed findings across artifacts (IP + user/path links).
             result.correlations = correlate_findings(result.confirmed_findings)
@@ -280,12 +346,16 @@ class Coordinator:
             # Honor one re-analysis: record the expert's reason (closing the learning loop)
             # and loop again. _reanalysis_done gates the expert from re-requesting.
             self._reanalysis_done = True
-            reason = result.expert.reanalysis_reason or ""
+            reason = (result.expert.reanalysis_reason if result.expert else None) or ""
             self._append_self_learning(
-                f"Iteration {iteration} — IR expert requested re-analysis", reason)
+                f"Iteration {iteration} — IR expert requested re-analysis", reason
+            )
             self.audit.log_agent_message(
-                sender="ir_expert", receiver="orchestrator", msg_type="reanalysis_request",
-                payload={"after_iteration": iteration, "reason": reason})
+                sender="ir_expert",
+                receiver="orchestrator",
+                msg_type="reanalysis_request",
+                payload={"after_iteration": iteration, "reason": reason},
+            )
         else:
             # Loop exhausted without stabilizing — degrade gracefully to a partial report.
             result.partial = True
@@ -338,8 +408,10 @@ def correlate_findings(findings: list[Finding]) -> list[str]:
     for ip, group in by_ip.items():
         agents = sorted({f.agent or "?" for f in group})
         if len(agents) > 1:
-            notes.append(f"Indicator {ip} corroborated across {len(agents)} agents "
-                         f"({', '.join(agents)}): findings {', '.join(f.id for f in group)}.")
+            notes.append(
+                f"Indicator {ip} corroborated across {len(agents)} agents "
+                f"({', '.join(agents)}): findings {', '.join(f.id for f in group)}."
+            )
 
     def _users(blob: str) -> set[str]:
         return {u for m in _USER_RE.findall(blob) for u in m if u}
@@ -352,8 +424,10 @@ def correlate_findings(findings: list[Finding]) -> list[str]:
         agents = sorted({f.agent or "?" for f in group})
         ids = {f.id for f in group}
         if len(agents) > 1 and len(ids) > 1 and user not in _SYS_USERS:
-            notes.append(f"User '{user}' links {len(agents)} agents "
-                         f"({', '.join(agents)}): findings {', '.join(sorted(ids))}.")
+            notes.append(
+                f"User '{user}' links {len(agents)} agents "
+                f"({', '.join(agents)}): findings {', '.join(sorted(ids))}."
+            )
 
     # Cross-artifact contradiction → reconciliation (self-correction sequence 3):
     # memory-present / logs-absent indicators are log tampering, not a contradiction to drop.

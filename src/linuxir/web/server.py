@@ -16,13 +16,14 @@ SSE run stream that drives the orchestrator.
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from ..casestore import CaseIntake, CaseStore
+from ..casestore import CaseIntake, CaseStore, IntakeRejected
 from ..obsidian import ObsidianServer
 
 _STATIC = Path(__file__).parent / "static"
@@ -38,9 +39,20 @@ def _load_dotenv() -> None:
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, _, val = line.partition("=")
-        key, val = key.strip(), val.strip()
+        key, val = key.strip(), _dotenv_value(val)
         if key and key not in os.environ:
             os.environ[key] = val
+
+
+def _dotenv_value(raw: str) -> str:
+    """Value of a .env line: a quoted value is kept verbatim (minus its quotes), and either
+    kind loses a trailing ``# comment`` (a ``#`` preceded by whitespace, as in
+    ``.env.template``)."""
+    raw = raw.strip()
+    quoted = re.match(r"""(["'])(.*?)\1(?:\s+#.*)?$""", raw)
+    if quoted:
+        return quoted.group(2)
+    return re.split(r"\s+#", raw, maxsplit=1)[0].strip() if not raw.startswith("#") else ""
 
 
 def create_app() -> FastAPI:
@@ -70,7 +82,10 @@ def create_app() -> FastAPI:
 
     @app.post("/case/new")
     def case_new(intake: CaseIntake):
-        entry = store.create(intake)
+        try:
+            entry = store.create(intake)
+        except IntakeRejected as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         s = entry.state
         return {
             "case_id": s.case_id,

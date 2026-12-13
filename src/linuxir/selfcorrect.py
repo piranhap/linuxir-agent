@@ -26,10 +26,15 @@ from dataclasses import dataclass
 # so this module never imports the tool registry (which imports the gateway, which imports
 # this module — a cycle).
 PERSISTENCE_CHECKS = (
-    "persistence_check_cron", "persistence_check_systemd", "check_authorized_keys",
-    "persistence_parse_bash_history", "persistence_check_setuid",
-    "persistence_check_rc_files", "persistence_check_ld_preload",
-    "persistence_diff_passwd", "persistence_parse_wtmp",
+    "persistence_check_cron",
+    "persistence_check_systemd",
+    "check_authorized_keys",
+    "persistence_parse_bash_history",
+    "persistence_check_setuid",
+    "persistence_check_rc_files",
+    "persistence_check_ld_preload",
+    "persistence_diff_passwd",
+    "persistence_parse_wtmp",
 )
 
 _IP_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
@@ -39,7 +44,7 @@ _IP_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 class Correction:
     tool: str
     trigger: str  # short machine-readable reason (for the audit log)
-    hint: str     # remediation text fed back to the model
+    hint: str  # remediation text fed back to the model
 
 
 def recovery_hint(tool_name: str, result: str) -> Correction | None:
@@ -53,11 +58,15 @@ def recovery_hint(tool_name: str, result: str) -> Correction | None:
     # 1. volatility3 could not resolve kernel symbols / is unavailable.
     if tool_name.startswith("memory_") and tool_name != "memory_kernel_banner":
         vol_unavailable = "[tool unavailable] volatility3" in result
-        symbol_fail = ("unable to validate" in low or "no suitable" in low
-                       or ("symbol" in low and ("not" in low or "fail" in low)))
+        symbol_fail = (
+            "unable to validate" in low
+            or "no suitable" in low
+            or ("symbol" in low and ("not" in low or "fail" in low))
+        )
         if vol_unavailable or symbol_fail:
             return Correction(
-                tool_name, "vol3_symbol_or_unavailable",
+                tool_name,
+                "vol3_symbol_or_unavailable",
                 "volatility3 could not resolve the kernel. Run memory_kernel_banner to "
                 "recover the 'Linux version' string, then retry with the matching symbols "
                 "(e.g. an ISF / --os-name). Do NOT name processes or malware that no tool "
@@ -68,16 +77,19 @@ def recovery_hint(tool_name: str, result: str) -> Correction | None:
     if tool_name in PERSISTENCE_CHECKS and result.lstrip().startswith("[no "):
         siblings = ", ".join(t for t in PERSISTENCE_CHECKS if t != tool_name)
         return Correction(
-            tool_name, "empty_persistence_result",
+            tool_name,
+            "empty_persistence_result",
             f"{tool_name} found nothing. Absence in one location is not absence of "
             f"persistence — run the sibling checks before concluding: {siblings}.",
         )
 
     # 3. a path/tool error — find the real path rather than giving up.
-    if result.lstrip().startswith(("[tool error]", "[not found]", "[not a directory]",
-                                   "[not a file]")):
+    if result.lstrip().startswith(
+        ("[tool error]", "[not found]", "[not a directory]", "[not a file]")
+    ):
         return Correction(
-            tool_name, "path_or_tool_error",
+            tool_name,
+            "path_or_tool_error",
             "That path/tool call failed. Use list_directory on the parent directory to "
             "locate the correct path — the evidence layout may differ from a standard root.",
         )

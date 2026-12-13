@@ -29,12 +29,24 @@ _EMAIL_DOMAIN = re.compile(r"[a-zA-Z0-9._%+\-]+@([a-zA-Z0-9.\-]+\.[a-zA-Z]{2,})"
 
 # Minimal technique -> tactic map (see knowledge/mitre-attack.md).
 _TACTIC = {
-    "T1078": "Initial Access", "T1110": "Initial Access", "T1059": "Execution",
-    "T1053": "Persistence", "T1543": "Persistence", "T1098": "Persistence",
-    "T1037": "Persistence", "T1548": "Privilege Escalation", "T1574": "Defense Evasion",
-    "T1070": "Defense Evasion", "T1552": "Credential Access", "T1560": "Collection",
-    "T1071": "Command & Control", "T1090": "Command & Control", "T1041": "Exfiltration",
-    "T1048": "Exfiltration", "T1567": "Exfiltration", "T1486": "Impact",
+    "T1078": "Initial Access",
+    "T1110": "Initial Access",
+    "T1059": "Execution",
+    "T1053": "Persistence",
+    "T1543": "Persistence",
+    "T1098": "Persistence",
+    "T1037": "Persistence",
+    "T1548": "Privilege Escalation",
+    "T1574": "Defense Evasion",
+    "T1070": "Defense Evasion",
+    "T1552": "Credential Access",
+    "T1560": "Collection",
+    "T1071": "Command & Control",
+    "T1090": "Command & Control",
+    "T1041": "Exfiltration",
+    "T1048": "Exfiltration",
+    "T1567": "Exfiltration",
+    "T1486": "Impact",
 }
 
 
@@ -71,34 +83,41 @@ def mitre_summary(findings: list[Finding]) -> list[str]:
     for f in findings:
         if f.technique:
             techs.update(_TECH.findall(f.technique))
+
     def tactic(t: str) -> str:
         return _TACTIC.get(t.split(".")[0], "Other")
+
     return [f"{t} ({tactic(t)})" for t in sorted(techs)]
 
 
 _EXPERT_SYSTEM = """\
-You are a senior Linux incident-response expert (following SANS SIFT forensic protocols) writing the executive analysis for a case.
+You are a senior Linux incident-response expert (following SANS SIFT forensic protocols)
+writing the executive analysis for a case.
 You are given the CONFIRMED findings (already verified against evidence by an auditor), the
 threat-intel verdicts on their indicators, and the MITRE ATT&CK coverage. Write a tight,
 factual narrative (5-10 sentences) of the intrusion: how it began, what the attacker did,
 privilege/persistence/exfil, and the overall assessment. Ground every statement in the
 findings provided — do NOT introduce new IOCs, malware names, or attribution. Ensure you
-explicitly reference the specific forensic tools and artifacts (e.g., Volatility malfind injections,
-tshark beaconing intervals, Plaso/Syslog timeline gaps, or Zeek log correlations) that uncovered the findings
-to maintain a strict chain of custody in your reasoning. No headings,
+explicitly reference the specific forensic tools and artifacts (e.g., Volatility malfind
+injections, tshark beaconing intervals, Plaso/Syslog timeline gaps, or Zeek log correlations)
+that uncovered the findings to maintain a strict chain of custody in your reasoning. No headings,
 no bullet list, just the narrative paragraph(s).
 """
 
 
-def _narrate(ask: Ask, findings: list[Finding], matches: list[intel.IntelResult],
-             mitre: list[str]) -> str:
+def _narrate(
+    ask: Ask, findings: list[Finding], matches: list[intel.IntelResult], mitre: list[str]
+) -> str:
     if not findings:
         return "No confirmed findings; insufficient evidence for an intrusion narrative."
-    fl = "\n".join(f"- [{f.confidence}] {f.title} (technique: {f.technique or '—'})"
-                   for f in findings)
+    fl = "\n".join(
+        f"- [{f.confidence}] {f.title} (technique: {f.technique or '—'})" for f in findings
+    )
     il = "\n".join(f"- {m.render()}" for m in matches) or "- (no indicators enriched)"
-    prompt = (f"CONFIRMED FINDINGS:\n{fl}\n\nTHREAT-INTEL:\n{il}\n\n"
-              f"MITRE ATT&CK: {', '.join(mitre) or '—'}\n\nWrite the narrative.")
+    prompt = (
+        f"CONFIRMED FINDINGS:\n{fl}\n\nTHREAT-INTEL:\n{il}\n\n"
+        f"MITRE ATT&CK: {', '.join(mitre) or '—'}\n\nWrite the narrative."
+    )
     try:
         text = ask(_EXPERT_SYSTEM, prompt).strip()
         return text or "(no narrative produced)"
@@ -106,8 +125,13 @@ def _narrate(ask: Ask, findings: list[Finding], matches: list[intel.IntelResult]
         return f"(narrative unavailable: {str(e)[:80]})"
 
 
-def _polished_md(narrative: str, findings: list[Finding], matches: list[intel.IntelResult],
-                 mitre: list[str], reanalysis_reason: str | None) -> str:
+def _polished_md(
+    narrative: str,
+    findings: list[Finding],
+    matches: list[intel.IntelResult],
+    mitre: list[str],
+    reanalysis_reason: str | None,
+) -> str:
     lines = ["# Polished analysis (Linux IR Expert)\n", "## Executive narrative\n", narrative, ""]
     lines.append("## MITRE ATT&CK coverage\n")
     lines += [f"- {m}" for m in mitre] or ["- (none mapped)"]
@@ -116,13 +140,16 @@ def _polished_md(narrative: str, findings: list[Finding], matches: list[intel.In
         lines.append("| indicator | kind | verdict | sources | detail |")
         lines.append("|---|---|---|---|---|")
         for m in matches:
-            lines.append(f"| `{m.indicator}` | {m.kind} | **{m.verdict}** | "
-                         f"{', '.join(m.sources)} | {m.detail} |")
+            lines.append(
+                f"| `{m.indicator}` | {m.kind} | **{m.verdict}** | "
+                f"{', '.join(m.sources)} | {m.detail} |"
+            )
     else:
         lines.append("_No indicators extracted from confirmed findings._")
     lines.append("\n## Confirmed findings reviewed\n")
-    lines += [f"- [{f.confidence}] {f.title} _([[analysis-{f.agent}]])_" for f in findings] \
-        or ["- (none)"]
+    lines += [f"- [{f.confidence}] {f.title} _([[analysis-{f.agent}]])_" for f in findings] or [
+        "- (none)"
+    ]
     if reanalysis_reason:
         lines.append(f"\n## Re-analysis requested\n{reanalysis_reason}")
     lines.append("\n[[report|← back to report]]\n")
@@ -149,8 +176,13 @@ def enrich(
     for d in iocs["domain"]:
         matches.append(intel.lookup_domain(d))
     for m in matches:
-        audit.log_event(kind="intel_match", indicator=m.indicator, ioc_kind=m.kind,
-                        verdict=m.verdict, sources=m.sources)
+        audit.log_event(
+            kind="intel_match",
+            indicator=m.indicator,
+            ioc_kind=m.kind,
+            verdict=m.verdict,
+            sources=m.sources,
+        )
 
     mitre = mitre_summary(findings)
     narrative = _narrate(ask, findings, matches, mitre)
@@ -161,10 +193,17 @@ def enrich(
     agents = {f.agent for f in findings if f.agent}
     if reanalysis_allowed and len(agents) >= 2 and not correlations:
         requests = True
-        reason = (f"Confirmed findings span {len(agents)} agents ({', '.join(sorted(agents))}) "
-                  "but no cross-artifact correlation was established. Re-examine for shared "
-                  "indicators — usernames, file paths, SSH keys — not only IP addresses.")
+        reason = (
+            f"Confirmed findings span {len(agents)} agents ({', '.join(sorted(agents))}) "
+            "but no cross-artifact correlation was established. Re-examine for shared "
+            "indicators — usernames, file paths, SSH keys — not only IP addresses."
+        )
 
     md = _polished_md(narrative, findings, matches, mitre, reason)
-    return ExpertResult(polished_markdown=md, ioc_matches=matches, mitre_techniques=mitre,
-                        requests_reanalysis=requests, reanalysis_reason=reason)
+    return ExpertResult(
+        polished_markdown=md,
+        ioc_matches=matches,
+        mitre_techniques=mitre,
+        requests_reanalysis=requests,
+        reanalysis_reason=reason,
+    )
