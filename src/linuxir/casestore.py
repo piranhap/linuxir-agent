@@ -138,10 +138,13 @@ class CaseStore:
         """
         if not requested:
             return self.case_dir / case_id
-        candidate = Path(requested).expanduser()
-        if not candidate.is_absolute():
-            candidate = self.case_dir / candidate
-        resolved = candidate.resolve()
+        base = str(self.case_dir)
+        # Lexical check first, before the path touches the filesystem.
+        normalized = os.path.normpath(os.path.join(base, os.path.expanduser(requested)))
+        if not normalized.startswith(base + os.sep):
+            raise ValueError(f"workspace must be inside {self.case_dir}")
+        # Then follow symlinks, so a link inside case_dir cannot point out of it.
+        resolved = Path(normalized).resolve()
         if not resolved.is_relative_to(self.case_dir):
             raise ValueError(f"workspace must be inside {self.case_dir}")
         return resolved

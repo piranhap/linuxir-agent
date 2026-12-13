@@ -85,8 +85,8 @@ def test_file_hashes_ioc(tmp_path):
 def test_dns_dga_flag(tmp_path):
     out = zeek.dns_summary([_write_zeek(tmp_path)])
     domains = set(re.findall(r"[a-z0-9-]+(?:\.[a-z0-9-]+)+", out))
-    assert "kq3v9zx1c7mn4b8w.evil.example" in domains and "DGA" in out
-    assert "www.google.com" in domains
+    assert {"kq3v9zx1c7mn4b8w.evil.example", "www.google.com"} <= domains
+    assert "DGA" in out
 
 
 def test_no_zeek(tmp_path):
