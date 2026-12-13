@@ -28,7 +28,11 @@ web = [
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+[tool.hatch.build]
+artifacts = ["src/linuxir/web/static"]
+
 [tool.hatch.build.targets.wheel]
+package-dir = "src"
 packages = ["linuxir"]
 
 [tool.pytest.ini_options]

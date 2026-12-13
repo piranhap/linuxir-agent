@@ -1,0 +1,30 @@
+{
+  "name": "linuxir",
+  "owner": {
+    "name": "LinuxIR Agent",
+    "url": ""
+  },
+  "metadata": {
+    "description": "Doc lifecycle plugins transported from donaldgifford/docz for use in this repo."
+  },
+  "plugins": [
+    {
+      "name": "docz",
+      "source": "./plugins/docz",
+      "description": "Documentation lifecycle management with the docz CLI: creating, validating, and publishing RFCs, ADRs, design docs, implementation plans, investigations, and runbooks.",
+      "category": "documentation"
+    },
+    {
+      "name": "docz-review",
+      "source": "./plugins/docz-review",
+      "description": "Blocks the end of a turn on a browser review of every docz document the agent created. Linux and macOS; on Windows, run it under WSL.",
+      "category": "documentation"
+    },
+    {
+      "name": "docz-html",
+      "source": "./plugins/docz-html",
+      "description": "Turns a docz document into one standalone HTML page in docz theme.",
+      "category": "documentation"
+    }
+  ]
+}

@@ -185,7 +185,7 @@ automatically activate the memory and network agents.
 ## Layout
 
 ```
-linuxir/
+src/linuxir/                  product core (ADR-0001; entry: linuxir.cli:main)
   guardrails/constraints.py   ConstraintEnforcer + SpoliationViolation  (the safety core)
   guardrails/spoliation_test.py   10-attack harness
   gateway.py                  ToolGateway.dispatch — the chokepoint (+ self-correction)

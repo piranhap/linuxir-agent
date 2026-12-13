@@ -1,6 +1,3 @@
-# Build spec / agent operating instructions — kept locally, not shipped in the repo.
-CLAUDE.md
-
 # Personal demo scripts / teleprompter — kept locally, not shipped in the repo.
 docs/demo-script*.md
 
