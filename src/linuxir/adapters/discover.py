@@ -16,8 +16,9 @@ import os
 from pathlib import Path
 
 
-def discover(roots, patterns: tuple[str, ...], *, cap: int = 300_000,
-             max_hits: int = 5_000) -> list[Path]:
+def discover(
+    roots, patterns: tuple[str, ...], *, cap: int = 300_000, max_hits: int = 5_000
+) -> list[Path]:
     """Return files under ``roots`` whose basename matches any glob in ``patterns``.
 
     Bounded by ``cap`` directory-entries scanned and ``max_hits`` results.

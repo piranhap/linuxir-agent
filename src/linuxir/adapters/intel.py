@@ -25,8 +25,9 @@ KNOWN_BAD_IPS: dict[str, str] = {
     # "203.0.113.66": "example C2 (doc-net)",
 }
 KNOWN_BAD_HASHES: dict[str, str] = {
-    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855":
-        "empty file (placeholder — not malicious)",
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855": (
+        "empty file (placeholder — not malicious)"
+    ),
 }
 KNOWN_BAD_DOMAINS: dict[str, str] = {
     # "evil.example": "example C2 domain",
@@ -36,8 +37,8 @@ KNOWN_BAD_DOMAINS: dict[str, str] = {
 @dataclass
 class IntelResult:
     indicator: str
-    kind: str                      # "ip" | "hash" | "domain"
-    verdict: str                   # "malicious" | "suspicious" | "internal" | "benign" | "unknown"
+    kind: str  # "ip" | "hash" | "domain"
+    verdict: str  # "malicious" | "suspicious" | "internal" | "benign" | "unknown"
     sources: list[str] = field(default_factory=list)
     detail: str = ""
 
@@ -52,6 +53,7 @@ def _network_enabled() -> bool:
 
 # -- IP -----------------------------------------------------------------------------
 
+
 def lookup_ip(ip: str) -> IntelResult:
     try:
         addr = ipaddress.ip_address(ip)
@@ -62,23 +64,38 @@ def lookup_ip(ip: str) -> IntelResult:
         return IntelResult(ip, "ip", "malicious", ["known-bad-list"], KNOWN_BAD_IPS[ip])
 
     if any(ip.startswith(p) for p in _KNOWN_TOR_EXIT_PREFIXES):
-        return IntelResult(ip, "ip", "malicious", ["tor-exit-list"],
-                           "matches a known Tor exit-node prefix (anonymized infrastructure)")
+        return IntelResult(
+            ip,
+            "ip",
+            "malicious",
+            ["tor-exit-list"],
+            "matches a known Tor exit-node prefix (anonymized infrastructure)",
+        )
 
     if addr.is_loopback:
         return IntelResult(ip, "ip", "benign", ["rfc"], "loopback")
     if addr.is_private:
-        return IntelResult(ip, "ip", "internal", ["rfc1918"],
-                           "RFC1918 private address — internal host (lateral movement / "
-                           "insider context, not external C2)")
+        return IntelResult(
+            ip,
+            "ip",
+            "internal",
+            ["rfc1918"],
+            "RFC1918 private address — internal host (lateral movement / "
+            "insider context, not external C2)",
+        )
     if addr.is_link_local or addr.is_multicast or addr.is_reserved:
         return IntelResult(ip, "ip", "benign", ["rfc"], "special-use address")
 
     ext = _external_ip(ip)
     if ext:
         return ext
-    return IntelResult(ip, "ip", "unknown", ["local-only"],
-                       "internet-routable; no local match (enable external lookups for more)")
+    return IntelResult(
+        ip,
+        "ip",
+        "unknown",
+        ["local-only"],
+        "internet-routable; no local match (enable external lookups for more)",
+    )
 
 
 def _external_ip(ip: str) -> IntelResult | None:
@@ -87,9 +104,13 @@ def _external_ip(ip: str) -> IntelResult | None:
         return None
     try:
         import httpx
-        r = httpx.get("https://api.abuseipdb.com/api/v2/check",
-                      params={"ipAddress": ip, "maxAgeInDays": 90},
-                      headers={"Key": key, "Accept": "application/json"}, timeout=6.0)
+
+        r = httpx.get(
+            "https://api.abuseipdb.com/api/v2/check",
+            params={"ipAddress": ip, "maxAgeInDays": 90},
+            headers={"Key": key, "Accept": "application/json"},
+            timeout=6.0,
+        )
         score = r.json().get("data", {}).get("abuseConfidenceScore", 0)
         verdict = "malicious" if score >= 50 else "suspicious" if score >= 10 else "benign"
         return IntelResult(ip, "ip", verdict, ["abuseipdb"], f"abuse confidence {score}%")
@@ -98,6 +119,7 @@ def _external_ip(ip: str) -> IntelResult | None:
 
 
 # -- hash ---------------------------------------------------------------------------
+
 
 def lookup_hash(h: str) -> IntelResult:
     h = h.lower().strip()
@@ -108,8 +130,13 @@ def lookup_hash(h: str) -> IntelResult:
     ext = _external_hash(h)
     if ext:
         return ext
-    return IntelResult(h, "hash", "unknown", ["local-only"],
-                       "no baseline match (enable external lookups for VT/MalwareBazaar)")
+    return IntelResult(
+        h,
+        "hash",
+        "unknown",
+        ["local-only"],
+        "no baseline match (enable external lookups for VT/MalwareBazaar)",
+    )
 
 
 def _external_hash(h: str) -> IntelResult | None:
@@ -117,8 +144,10 @@ def _external_hash(h: str) -> IntelResult | None:
         return None
     try:
         import httpx
-        r = httpx.post("https://mb-api.abuse.ch/api/v1/",
-                       data={"query": "get_info", "hash": h}, timeout=6.0)
+
+        r = httpx.post(
+            "https://mb-api.abuse.ch/api/v1/", data={"query": "get_info", "hash": h}, timeout=6.0
+        )
         data = r.json()
         if data.get("query_status") == "ok":
             sig = (data.get("data") or [{}])[0].get("signature") or "listed"
@@ -130,6 +159,7 @@ def _external_hash(h: str) -> IntelResult | None:
 
 # -- domain -------------------------------------------------------------------------
 
+
 def _shannon_entropy(s: str) -> float:
     if not s:
         return 0.0
@@ -139,12 +169,20 @@ def _shannon_entropy(s: str) -> float:
 def lookup_domain(domain: str) -> IntelResult:
     domain = domain.lower().strip().rstrip(".")
     if domain in KNOWN_BAD_DOMAINS:
-        return IntelResult(domain, "domain", "malicious", ["known-bad-list"], KNOWN_BAD_DOMAINS[domain])
+        return IntelResult(
+            domain, "domain", "malicious", ["known-bad-list"], KNOWN_BAD_DOMAINS[domain]
+        )
     label = domain.split(".")[0]
     entropy = _shannon_entropy(label)
     if len(label) >= 12 and entropy >= 3.5:
-        return IntelResult(domain, "domain", "suspicious", ["dga-heuristic"],
-                           f"high-entropy label (len={len(label)}, entropy={entropy:.1f}) — "
-                           "possible DGA / algorithmically-generated domain")
-    return IntelResult(domain, "domain", "unknown", ["local-only"],
-                       "no baseline match; label entropy normal")
+        return IntelResult(
+            domain,
+            "domain",
+            "suspicious",
+            ["dga-heuristic"],
+            f"high-entropy label (len={len(label)}, entropy={entropy:.1f}) — "
+            "possible DGA / algorithmically-generated domain",
+        )
+    return IntelResult(
+        domain, "domain", "unknown", ["local-only"], "no baseline match; label entropy normal"
+    )

@@ -34,4 +34,6 @@ Hard rules:
 
 
 def build_system(role: str, checklist: str) -> str:
-    return f"{COMMON_RULES}\nYour role: {role}\n\nTechnique checklist for your domain:\n{checklist}\n"
+    return (
+        f"{COMMON_RULES}\nYour role: {role}\n\nTechnique checklist for your domain:\n{checklist}\n"
+    )

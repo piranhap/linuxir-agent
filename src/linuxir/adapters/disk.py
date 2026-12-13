@@ -36,8 +36,20 @@ _CRON_LOCATIONS = (
 
 # Tokens in a cron/systemd line that commonly indicate a backdoor.
 _SUSPICIOUS_TOKENS = (
-    "curl", "wget", "nc ", "ncat", "/tmp/", "/dev/shm", "base64", "bash -i",
-    "python -c", "perl -e", "/dev/tcp/", "mkfifo", "socat", "chmod +x",
+    "curl",
+    "wget",
+    "nc ",
+    "ncat",
+    "/tmp/",
+    "/dev/shm",
+    "base64",
+    "bash -i",
+    "python -c",
+    "perl -e",
+    "/dev/tcp/",
+    "mkfifo",
+    "socat",
+    "chmod +x",
 )
 
 _SYSTEMD_LOCATIONS = (
@@ -90,9 +102,7 @@ def find_cron_persistence(roots: list[Path]) -> str:
             loc = root / rel
             if not loc.exists():
                 continue
-            files = [loc] if loc.is_file() else sorted(
-                f for f in loc.rglob("*") if f.is_file()
-            )
+            files = [loc] if loc.is_file() else sorted(f for f in loc.rglob("*") if f.is_file())
             for f in files:
                 content = read_text_file(f)
                 flags = _flag(content)
@@ -149,7 +159,7 @@ def find_authorized_keys(roots: list[Path]) -> str:
 
 # (substring/regex, reason) — scored against each shell-history line. Substrings match
 # case-insensitively; entries wrapped in re.compile are treated as regexes.
-_HISTORY_SIGNATURES: tuple[tuple[object, str], ...] = (
+_HISTORY_SIGNATURES: tuple[tuple[str | re.Pattern[str], str], ...] = (
     (re.compile(r"\b(curl|wget)\b.*\|\s*(ba)?sh"), "download piped directly to shell"),
     (re.compile(r"\b(curl|wget)\b.*https?://"), "remote download"),
     ("chmod +x", "made a file executable"),
@@ -190,8 +200,14 @@ def _history_files(roots: list[Path]) -> list[Path]:
     names = (".bash_history", ".sh_history", ".zsh_history", ".ash_history")
     found: list[Path] = []
     for root in roots:
-        for base in [root / "root", *( [d for d in (root / "home").iterdir() if d.is_dir()]
-                                       if (root / "home").is_dir() else [] )]:
+        for base in [
+            root / "root",
+            *(
+                [d for d in (root / "home").iterdir() if d.is_dir()]
+                if (root / "home").is_dir()
+                else []
+            ),
+        ]:
             for name in names:
                 hf = base / name
                 if hf.is_file():
@@ -199,6 +215,7 @@ def _history_files(roots: list[Path]) -> list[Path]:
     # Collection-format triage trees: <host>/bash_history/<user>.bash_history (and any
     # *.bash_history elsewhere). `*.bash_history` also matches a plain `.bash_history`.
     from .discover import discover
+
     found += discover(roots, ("*.bash_history", "*.sh_history", "*.zsh_history"))
     return sorted({str(p): p for p in found}.values(), key=str)
 
@@ -233,8 +250,26 @@ def parse_bash_history(roots: list[Path]) -> str:
 _SUSPICIOUS_SUID_DIRS = ("/tmp/", "/dev/shm", "/home/", "/var/tmp", "/run/")
 # Interpreters/shells that should essentially never be setuid-root.
 _SUID_SHELL_NAMES = frozenset(
-    {"bash", "sh", "dash", "zsh", "ksh", "python", "python3", "perl", "ruby",
-     "php", "nc", "ncat", "netcat", "find", "vim", "vi", "nmap", "awk"}
+    {
+        "bash",
+        "sh",
+        "dash",
+        "zsh",
+        "ksh",
+        "python",
+        "python3",
+        "perl",
+        "ruby",
+        "php",
+        "nc",
+        "ncat",
+        "netcat",
+        "find",
+        "vim",
+        "vi",
+        "nmap",
+        "awk",
+    }
 )
 
 
@@ -288,7 +323,10 @@ def find_setuid_binaries(roots: list[Path], max_files: int = 200_000) -> str:
 # -- rc / init / profile persistence ------------------------------------------------
 
 _RC_FILES = (
-    "etc/rc.local", "etc/rc.d/rc.local", "etc/profile", "etc/bash.bashrc",
+    "etc/rc.local",
+    "etc/rc.d/rc.local",
+    "etc/profile",
+    "etc/bash.bashrc",
     "etc/environment",
 )
 _RC_DIRS = ("etc/init.d", "etc/profile.d", "etc/rc.d", "etc/update-motd.d")
@@ -316,8 +354,14 @@ def find_rc_persistence(roots: list[Path]) -> str:
                 for f in sorted(d.rglob("*")):
                     if f.is_file():
                         _emit_rc(f, out)
-        for base in [root / "root", *([d for d in (root / "home").iterdir() if d.is_dir()]
-                                      if (root / "home").is_dir() else [])]:
+        for base in [
+            root / "root",
+            *(
+                [d for d in (root / "home").iterdir() if d.is_dir()]
+                if (root / "home").is_dir()
+                else []
+            ),
+        ]:
             for name in _HOME_RC:
                 p = base / name
                 if p.is_file():
@@ -339,11 +383,15 @@ def find_ld_preload(roots: list[Path]) -> str:
         pre = root / "etc/ld.so.preload"
         if pre.is_file():
             content = read_text_file(pre).strip()
-            flags = [ln for ln in content.splitlines()
-                     if ln.strip() and any(d in ln for d in _SUSPICIOUS_SUID_DIRS)]
+            flags = [
+                ln
+                for ln in content.splitlines()
+                if ln.strip() and any(d in ln for d in _SUSPICIOUS_SUID_DIRS)
+            ]
             marker = "  [SUSPICIOUS: preloads from world-writable path]" if flags else ""
-            out.append(f"=== {pre} (present — global library preload){marker} ===\n"
-                       f"{content or '(empty)'}")
+            out.append(
+                f"=== {pre} (present — global library preload){marker} ===\n{content or '(empty)'}"
+            )
         search_files = [root / rel for rel in _LD_ENV_FILES[1:]]
         pd = root / "etc/profile.d"
         if pd.is_dir():
@@ -351,8 +399,11 @@ def find_ld_preload(roots: list[Path]) -> str:
         for f in search_files:
             if not f.is_file():
                 continue
-            hits = [ln.strip() for ln in read_text_file(f).splitlines()
-                    if "LD_PRELOAD" in ln and not ln.strip().startswith("#")]
+            hits = [
+                ln.strip()
+                for ln in read_text_file(f).splitlines()
+                if "LD_PRELOAD" in ln and not ln.strip().startswith("#")
+            ]
             if hits:
                 out.append(f"=== {f} [LD_PRELOAD set] ===\n" + "\n".join(hits))
     if not out:
@@ -364,13 +415,48 @@ def find_ld_preload(roots: list[Path]) -> str:
 
 # Default accounts shipped on a stock Debian/Ubuntu system. An account NOT in this set,
 # with a UID in the system range and a real login shell, is worth a human's attention.
-_BASELINE_PASSWD_USERS = frozenset({
-    "root", "daemon", "bin", "sys", "sync", "games", "man", "lp", "mail", "news",
-    "uucp", "proxy", "www-data", "backup", "list", "irc", "gnats", "nobody",
-    "systemd-network", "systemd-resolve", "systemd-timesync", "messagebus",
-    "syslog", "_apt", "tss", "uuidd", "tcpdump", "landscape", "pollinate", "sshd",
-    "systemd-coredump", "lxd", "dnsmasq", "usbmux", "rtkit", "avahi", "ntp", "ftp",
-})
+_BASELINE_PASSWD_USERS = frozenset(
+    {
+        "root",
+        "daemon",
+        "bin",
+        "sys",
+        "sync",
+        "games",
+        "man",
+        "lp",
+        "mail",
+        "news",
+        "uucp",
+        "proxy",
+        "www-data",
+        "backup",
+        "list",
+        "irc",
+        "gnats",
+        "nobody",
+        "systemd-network",
+        "systemd-resolve",
+        "systemd-timesync",
+        "messagebus",
+        "syslog",
+        "_apt",
+        "tss",
+        "uuidd",
+        "tcpdump",
+        "landscape",
+        "pollinate",
+        "sshd",
+        "systemd-coredump",
+        "lxd",
+        "dnsmasq",
+        "usbmux",
+        "rtkit",
+        "avahi",
+        "ntp",
+        "ftp",
+    }
+)
 _NOLOGIN_SHELLS = frozenset({"/usr/sbin/nologin", "/sbin/nologin", "/bin/false", "", "/dev/null"})
 
 
@@ -413,6 +499,7 @@ def diff_passwd(roots: list[Path]) -> str:
 
 # -- wtmp / utmp login records (binary; needs `last` or `utmpdump`) ------------------
 
+
 def parse_wtmp(roots: list[Path]) -> str:
     """Decode wtmp/btmp/utmp login records via `last`/`utmpdump` (graceful if absent)."""
     targets = ("var/log/wtmp", "var/log/btmp", "var/log/utmp", "run/utmp", "var/run/utmp")
@@ -429,6 +516,7 @@ def parse_wtmp(roots: list[Path]) -> str:
 
 
 # -- sleuthkit raw-image wrappers (graceful fallback when binaries are absent) ------
+
 
 def disk_partition_table(image: str) -> str:
     return summarize(run_binary(["mmls", image]))

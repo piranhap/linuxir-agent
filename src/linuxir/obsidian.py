@@ -32,12 +32,17 @@ logger = logging.getLogger(__name__)
 @dataclass
 class WriteResult:
     ok: bool
-    transport: str           # "rest" | "local"
-    path: str                # vault-relative (rest) or absolute (local)
+    transport: str  # "rest" | "local"
+    path: str  # vault-relative (rest) or absolute (local)
     detail: str = ""
 
     def as_dict(self) -> dict:
-        return {"ok": self.ok, "transport": self.transport, "path": self.path, "detail": self.detail}
+        return {
+            "ok": self.ok,
+            "transport": self.transport,
+            "path": self.path,
+            "detail": self.detail,
+        }
 
 
 class ObsidianServer:
@@ -69,7 +74,9 @@ class ObsidianServer:
             res = self._rest_put(rel_path, content)
             if res.ok:
                 return res
-            logger.warning("Obsidian REST write failed (%s); falling back to local file", res.detail)
+            logger.warning(
+                "Obsidian REST write failed (%s); falling back to local file", res.detail
+            )
         return self._local_write(rel_path, content)
 
     def append(self, rel_path: str, content: str) -> WriteResult:

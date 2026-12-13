@@ -22,9 +22,7 @@ def pcap_summary(pcap: str) -> str:
 
 def pcap_conversations(pcap: str) -> str:
     """IP conversations (endpoints, packet/byte counts, duration)."""
-    return summarize(
-        run_binary(["tshark", "-r", pcap, "-q", "-z", "conv,ip"], timeout=300)
-    )
+    return summarize(run_binary(["tshark", "-r", pcap, "-q", "-z", "conv,ip"], timeout=300))
 
 
 def detect_beaconing(pcap: str, dest_ip: str | None = None) -> str:
@@ -42,17 +40,47 @@ def detect_beaconing(pcap: str, dest_ip: str | None = None) -> str:
 
 def extract_dns(pcap: str) -> str:
     """All DNS queries and their answers — surfaces C2/exfil domains and DGA patterns."""
-    argv = ["tshark", "-r", pcap, "-Y", "dns", "-T", "fields",
-            "-e", "frame.time_relative", "-e", "dns.qry.name", "-e", "dns.a",
-            "-E", "separator=|"]
+    argv = [
+        "tshark",
+        "-r",
+        pcap,
+        "-Y",
+        "dns",
+        "-T",
+        "fields",
+        "-e",
+        "frame.time_relative",
+        "-e",
+        "dns.qry.name",
+        "-e",
+        "dns.a",
+        "-E",
+        "separator=|",
+    ]
     return summarize(run_binary(argv, timeout=300))
 
 
 def extract_http(pcap: str) -> str:
     """HTTP requests: host, URI, and User-Agent — odd UAs and hosts flag tooling/C2."""
-    argv = ["tshark", "-r", pcap, "-Y", "http.request", "-T", "fields",
-            "-e", "frame.time_relative", "-e", "http.host", "-e", "http.request.uri",
-            "-e", "http.user_agent", "-E", "separator=|"]
+    argv = [
+        "tshark",
+        "-r",
+        pcap,
+        "-Y",
+        "http.request",
+        "-T",
+        "fields",
+        "-e",
+        "frame.time_relative",
+        "-e",
+        "http.host",
+        "-e",
+        "http.request.uri",
+        "-e",
+        "http.user_agent",
+        "-E",
+        "separator=|",
+    ]
     return summarize(run_binary(argv, timeout=300))
 
 
@@ -74,27 +102,49 @@ def detect_exfil(pcap: str, top_n: int = 10, flag_bytes: int = 1_000_000) -> str
     if not totals:
         return "[no IP traffic with lengths found in capture]"
     ranked = sorted(totals.items(), key=lambda kv: -kv[1])[:top_n]
-    rows = [f"  {ip}: {nbytes:,} bytes" + ("   [LARGE OUTBOUND — possible exfil]"
-                                           if nbytes >= flag_bytes else "")
-            for ip, nbytes in ranked]
+    rows = [
+        f"  {ip}: {nbytes:,} bytes"
+        + ("   [LARGE OUTBOUND — possible exfil]" if nbytes >= flag_bytes else "")
+        for ip, nbytes in ranked
+    ]
     return f"[outbound bytes per destination (top {len(ranked)})]\n" + "\n".join(rows)
 
 
 def extract_credentials(pcap: str) -> str:
     """Cleartext credentials in the capture: HTTP Basic auth, FTP USER/PASS, telnet."""
-    disp = ("http.authorization || ftp.request.command == \"USER\" || "
-            "ftp.request.command == \"PASS\" || telnet")
-    argv = ["tshark", "-r", pcap, "-Y", disp, "-T", "fields",
-            "-e", "frame.time_relative", "-e", "ip.dst",
-            "-e", "http.authorization", "-e", "ftp.request.command",
-            "-e", "ftp.request.arg", "-E", "separator=|"]
+    disp = (
+        'http.authorization || ftp.request.command == "USER" || '
+        'ftp.request.command == "PASS" || telnet'
+    )
+    argv = [
+        "tshark",
+        "-r",
+        pcap,
+        "-Y",
+        disp,
+        "-T",
+        "fields",
+        "-e",
+        "frame.time_relative",
+        "-e",
+        "ip.dst",
+        "-e",
+        "http.authorization",
+        "-e",
+        "ftp.request.command",
+        "-e",
+        "ftp.request.arg",
+        "-E",
+        "separator=|",
+    ]
     res = run_binary(argv, timeout=300)
     if not res.get("available") or res.get("timed_out"):
         return summarize(res)
     if not (res.get("stdout") or "").strip():
         return "[no cleartext credentials (HTTP Basic / FTP / telnet) observed]"
-    return ("[cleartext credential exposure — any output below is a plaintext secret]\n"
-            + summarize(res))
+    return "[cleartext credential exposure — any output below is a plaintext secret]\n" + summarize(
+        res
+    )
 
 
 def find_tor_exits(pcap: str) -> str:
@@ -104,9 +154,10 @@ def find_tor_exits(pcap: str) -> str:
     if not res.get("available") or res.get("timed_out"):
         return summarize(res)
     dsts = {ip for ip in (res.get("stdout") or "").split() if ip}
-    hits = sorted(ip for ip in dsts
-                  if any(ip.startswith(p) for p in _KNOWN_TOR_EXIT_PREFIXES))
+    hits = sorted(ip for ip in dsts if any(ip.startswith(p) for p in _KNOWN_TOR_EXIT_PREFIXES))
     if not hits:
         return f"[none of {len(dsts)} destination IP(s) match the known Tor-exit list]"
-    return ("[destination IP(s) matching known Tor exit nodes — anonymized infrastructure]\n"
-            + "\n".join(f"  {ip}" for ip in hits))
+    return (
+        "[destination IP(s) matching known Tor exit nodes — anonymized infrastructure]\n"
+        + "\n".join(f"  {ip}" for ip in hits)
+    )

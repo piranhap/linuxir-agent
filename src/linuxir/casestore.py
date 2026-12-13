@@ -13,7 +13,10 @@ It also writes the first vault note, ``Evidence/case-state.md``, through the
 
 from __future__ import annotations
 
+import logging
 import os
+import shutil
+import threading
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -22,6 +25,8 @@ from pydantic import BaseModel, Field
 
 from .config import CaseConfig
 from .obsidian import ObsidianServer
+
+logger = logging.getLogger(__name__)
 
 
 def _now() -> datetime:
@@ -55,6 +60,16 @@ def detect_source_type(path: Path) -> str:
     return "unknown"
 
 
+# Subdirectories CaseConfig.ensure_workspace creates; their presence marks a case workspace.
+_WORKSPACE_DIRS = tuple(
+    p.name for p in CaseConfig(case_id="_", evidence_scope=(), workspace=Path()).writable_roots
+)
+
+
+class IntakeRejected(ValueError):
+    """A client-supplied intake value is not allowed (reported to the client as HTTP 400)."""
+
+
 class CaseIntake(BaseModel):
     """What the browser form posts to ``POST /case/new``."""
 
@@ -76,7 +91,9 @@ class CaseState(BaseModel):
     context: str = ""
     sources: list[dict]  # [{"path","type","exists"}]
     workspace: str
-    phase: str = "intake"  # intake -> triage -> analysis -> audit -> expert -> persona -> report -> complete
+    phase: str = (
+        "intake"  # intake -> triage -> analysis -> audit -> expert -> persona -> report -> complete
+    )
     iteration: int = 0
     max_iterations: int = 10
     findings_count: int = 0
@@ -89,8 +106,7 @@ class CaseState(BaseModel):
 
 def _case_state_md(state: CaseState) -> str:
     src_lines = "\n".join(
-        f"- `{s['path']}` — **{s['type']}** "
-        f"({'found' if s['exists'] else '⚠️ not found at intake'})"
+        f"- `{s['path']}` — **{s['type']}** ({'found' if s['exists'] else '⚠️ not found at intake'})"
         for s in state.sources
     )
     return (
@@ -124,49 +140,203 @@ class CaseEntry:
 class CaseStore:
     """In-process registry of cases. One per server process; survives across requests."""
 
-    def __init__(self, case_dir: Path | None = None) -> None:
-        self.case_dir = Path(case_dir or os.getenv("CASE_DIR", "./out")).resolve()
+    def __init__(
+        self, case_dir: Path | None = None, evidence_roots: list[Path] | None = None
+    ) -> None:
+        configured_case_dir = Path(case_dir or os.getenv("CASE_DIR", "./out")).expanduser()
+        self.case_dir = configured_case_dir.resolve()
+        if evidence_roots is None:
+            raw = os.getenv("EVIDENCE_ROOT", "./evidence")
+            evidence_roots = [Path(r.strip()) for r in raw.split(os.pathsep) if r.strip()]
+        configured_roots = [Path(r).expanduser() for r in evidence_roots]
+        self.evidence_roots = [r.resolve() for r in configured_roots]
+        # Each root as configured (absolute, symlinks kept), keyed by its resolved path,
+        # so an absolute request spelled with a symlinked root's own name is accepted.
+        self._root_aliases: dict[Path, Path] = {
+            r.resolve(): Path(os.path.abspath(r)) for r in [configured_case_dir, *configured_roots]
+        }
         self._cases: dict[str, CaseEntry] = {}
+        # Workspaces claimed by a create() still in progress, not yet in ``_cases``.
+        self._claimed: set[Path] = set()
+        # Serialises workspace validation, claim, and release across request threads.
+        self._workspace_lock = threading.Lock()
+
+    def _confine(self, requested: str, root: Path, what: str, setting: str) -> Path:
+        """Resolve ``requested`` (relative to ``root``) and require it to stay under ``root``.
+
+        ``root`` is resolved. An absolute request may also be spelled under the root as
+        configured, when that is a symlink (``/mnt/evidence`` -> ``/data/ev``): the
+        realpath check below still requires the target to land under ``root``.
+
+        Rejections name the ``setting`` but not ``root``: the intake form is
+        unauthenticated, so its errors must not map the server's directories.
+        """
+        if "\x00" in requested:
+            # os.path / Path.resolve would raise a bare ValueError (a 500, not a 400).
+            raise IntakeRejected(f"{what} must not contain a NUL byte")
+        # Lexical check first, before the path touches the filesystem.
+        normalized = os.path.normpath(os.path.join(str(root), os.path.expanduser(requested)))
+        bases = {str(root), str(self._root_aliases.get(root, root))}
+        if normalized in bases:
+            return root
+        # A base may be "/", which already ends with the separator.
+        prefixes = tuple(b if b.endswith(os.sep) else b + os.sep for b in bases)
+        if not normalized.startswith(prefixes):
+            raise IntakeRejected(f"{what} {requested!r} must be inside {setting}")
+        # Then follow symlinks, so a link under root cannot point out of it.
+        resolved = Path(normalized).resolve()
+        if not resolved.is_relative_to(root):
+            raise IntakeRejected(f"{what} {requested!r} must be inside {setting}")
+        return resolved
+
+    def _evidence_path(self, raw: str) -> Path:
+        """Confine an evidence path to one of the configured ``EVIDENCE_ROOT`` directories.
+
+        The intake form is unauthenticated, and the evidence scope is what the gateway's
+        read tools may open, so a client must not be able to scope a case to ``/``.
+        """
+        candidates: list[Path] = []
+        for root in self.evidence_roots:
+            try:
+                candidates.append(self._confine(raw, root, "evidence path", "EVIDENCE_ROOT"))
+            except IntakeRejected:
+                continue
+        if candidates:
+            # A relative path can match under several roots: prefer the one that exists.
+            return next((c for c in candidates if c.exists()), candidates[0])
+        roots = ", ".join(str(r) for r in self.evidence_roots) or "(none configured)"
+        logger.info("rejected evidence path %r: EVIDENCE_ROOT is %s", raw, roots)
+        raise IntakeRejected(f"evidence path {raw!r} must be inside EVIDENCE_ROOT")
+
+    def _workspace_for(self, case_id: str, requested: str | None) -> Path:
+        """Resolve a fresh case workspace, confined to ``case_dir``.
+
+        The intake form is unauthenticated, so a client-supplied path must not choose
+        where the server creates directories, nor reuse another case's workspace (that
+        would mix chain-of-custody records). Nesting counts as reuse: a workspace may not
+        sit inside another case's workspace, nor contain one.
+
+        Call with ``_workspace_lock`` held, so the checks and the claim are one step.
+        """
+        # The default name comes from the client name too, so it goes through the same guard.
+        name = requested or case_id
+        resolved = self._confine(name, self.case_dir, "workspace", "CASE_DIR")
+        if resolved == self.case_dir:
+            raise IntakeRejected("workspace must be a directory inside CASE_DIR, not CASE_DIR")
+        if resolved.exists():
+            raise IntakeRejected(f"workspace {name!r} already exists")
+        in_use = {Path(e.state.workspace).resolve() for e in self._cases.values()} | self._claimed
+        for other in in_use:
+            if resolved.is_relative_to(other) or other.is_relative_to(resolved):
+                raise IntakeRejected(f"workspace {name!r} overlaps another case's workspace")
+        # A workspace left on disk by an earlier server process is not in ``in_use``:
+        # recognise it by its writable roots.
+        for ancestor in resolved.parents:
+            if ancestor == self.case_dir:
+                break
+            if any((ancestor / d).is_dir() for d in _WORKSPACE_DIRS):
+                raise IntakeRejected(f"workspace {name!r} overlaps another case's workspace")
+        return resolved
+
+    def _claim_workspace(self, workspace: Path) -> list[Path]:
+        """Create the workspace directory itself, atomically, and confirm it is ours.
+
+        ``mkdir(exist_ok=False)`` is the reservation: of two concurrent requests for the
+        same path, exactly one creates it. The containment re-check runs before any
+        subdirectory is made, so a symlink swapped in after :meth:`_workspace_for` cannot
+        redirect the vault and audit directories outside ``case_dir``.
+
+        Returns the parent directories this call created, deepest first, so a failed
+        case creation can remove them again (see :meth:`_release_workspace`).
+
+        Call with ``_workspace_lock`` held.
+        """
+        name = os.path.relpath(workspace, self.case_dir)
+        new_parents = [p for p in workspace.parents if not p.exists()]
+        try:
+            workspace.parent.mkdir(parents=True, exist_ok=True)
+            workspace.mkdir(exist_ok=False)
+        except FileExistsError as exc:
+            self._remove_empty(new_parents)
+            raise IntakeRejected(f"workspace {name!r} already exists") from exc
+        except OSError as exc:
+            # e.g. a path component is a regular file (NotADirectoryError).
+            self._remove_empty(new_parents)
+            logger.info("could not create workspace %s: %s", workspace, exc)
+            raise IntakeRejected(f"workspace {name!r} cannot be created inside CASE_DIR") from exc
+        if workspace.is_symlink() or not workspace.resolve().is_relative_to(self.case_dir):
+            if not workspace.is_symlink():
+                workspace.rmdir()  # the empty directory we just made
+            self._remove_empty(new_parents)
+            raise IntakeRejected(f"workspace {name!r} must be inside CASE_DIR")
+        self._claimed.add(workspace)
+        return new_parents
+
+    @staticmethod
+    def _remove_empty(dirs: list[Path]) -> None:
+        """Remove each directory in ``dirs`` (deepest first) if it is empty.
+
+        Only empty ones go: a concurrent request may have claimed a sibling workspace
+        under the same new parent.
+        """
+        for d in dirs:
+            try:
+                d.rmdir()
+            except OSError:
+                break
+
+    def _release_workspace(self, workspace: Path, new_parents: list[Path]) -> None:
+        """Undo :meth:`_claim_workspace` after a failed case creation, so a retry with
+        the same workspace name is not rejected as "already exists"."""
+        with self._workspace_lock:
+            shutil.rmtree(workspace, ignore_errors=True)
+            self._remove_empty(new_parents)
+            self._claimed.discard(workspace)
 
     def create(self, intake: CaseIntake) -> CaseEntry:
         case_id = f"{_slug(intake.client_name)}-{uuid.uuid4().hex[:6]}"
-        workspace = (
-            Path(intake.workspace).resolve()
-            if intake.workspace
-            else self.case_dir / case_id
-        )
 
+        # Validate every client-supplied path before creating anything on disk.
         sources = []
         scope: list[Path] = []
         for raw in intake.evidence_paths:
-            p = Path(raw).expanduser().resolve()
+            p = self._evidence_path(raw)
             sources.append({"path": str(p), "type": detect_source_type(p), "exists": p.exists()})
             scope.append(p)
 
-        config = CaseConfig(case_id=case_id, evidence_scope=tuple(scope), workspace=workspace)
-        config.ensure_workspace()
+        with self._workspace_lock:
+            workspace = self._workspace_for(case_id, intake.workspace)
+            new_parents = self._claim_workspace(workspace)
+        try:
+            config = CaseConfig(case_id=case_id, evidence_scope=tuple(scope), workspace=workspace)
+            config.ensure_workspace()
 
-        now = _now()
-        state = CaseState(
-            case_id=case_id,
-            client_name=intake.client_name,
-            industry=intake.industry,
-            suspected_breach_date=intake.suspected_breach_date,
-            context=intake.context,
-            sources=sources,
-            workspace=str(workspace),
-            max_iterations=int(os.getenv("MAX_ITERATIONS", "10")),
-            created_at=now,
-            updated_at=now,
-        )
+            now = _now()
+            state = CaseState(
+                case_id=case_id,
+                client_name=intake.client_name,
+                industry=intake.industry,
+                suspected_breach_date=intake.suspected_breach_date,
+                context=intake.context,
+                sources=sources,
+                workspace=str(workspace),
+                max_iterations=int(os.getenv("MAX_ITERATIONS", "10")),
+                created_at=now,
+                updated_at=now,
+            )
 
-        obsidian = ObsidianServer(case_id=case_id, fallback_root=config.vault_path)
-        res = obsidian.write("Evidence/case-state.md", _case_state_md(state))
-        state.obsidian_transport = res.transport
-        state.note_path = res.path
+            obsidian = ObsidianServer(case_id=case_id, fallback_root=config.vault_path)
+            res = obsidian.write("Evidence/case-state.md", _case_state_md(state))
+            state.obsidian_transport = res.transport
+            state.note_path = res.path
+        except BaseException:
+            self._release_workspace(workspace, new_parents)
+            raise
 
         entry = CaseEntry(state, config, obsidian)
-        self._cases[case_id] = entry
+        with self._workspace_lock:
+            self._cases[case_id] = entry
+            self._claimed.discard(workspace)
         return entry
 
     def get(self, case_id: str) -> CaseEntry | None:

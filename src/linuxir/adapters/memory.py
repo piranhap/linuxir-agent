@@ -77,7 +77,8 @@ def kernel_banner(memory_image: str, extra: list[str] | None = None) -> str:
         return summarize(res)
     out = (res.get("stdout") or "").strip()
     if not out:
-        return ("[no 'Linux version' banner found in image] — auto-detection may still work; "
-                "if vol3 fails, supply symbols matching the source kernel manually.")
-    return ("[recovered kernel banner(s) — use to select vol3 symbols if auto-detect fails]\n"
-            + out)
+        return (
+            "[no 'Linux version' banner found in image] — auto-detection may still work; "
+            "if vol3 fails, supply symbols matching the source kernel manually."
+        )
+    return "[recovered kernel banner(s) — use to select vol3 symbols if auto-detect fails]\n" + out
