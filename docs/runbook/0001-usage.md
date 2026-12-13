@@ -49,12 +49,13 @@ created: 2026-06-13
 
 | Date | PR | Commit | Verified by |
 | ---- | -- | ------ | ----------- |
-| 2026-12-13 |  | ebc92ac | maintainer (local run) |
+| 2026-12-13 |  | 655dc26 | maintainer (local run) |
 
-**Notes:** Ran Procedure 4 (`uv run pytest`: 115 passed, 1 skipped) and the
-offline demo against `cases/sample-case.yaml`. Installed with
-`uv sync --extra dev --extra web`, not `uv pip install`. The subscription
-and billed-API runs (Procedures 2–3 with `--auth`) were not re-run.
+**Notes:** Installed with `just setup`, then ran Procedure 4: `uv run pytest`
+(136 passed, 1 skipped) and the offline demo against
+`cases/sample-case.yaml`, plus `linuxir spoliation-test` (10/10 blocked).
+The subscription and billed-API runs (Procedures 2–3 with `--auth`) were
+not re-run.
 
 <!--docz:last-verified:end-->
 
