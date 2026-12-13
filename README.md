@@ -109,10 +109,14 @@ The bind address also comes from `LINUXIR_WEB_HOST` / `LINUXIR_WEB_PORT`. The se
 a `.env` file from the working directory without overriding variables already set.
 Endpoints: `GET /`, `POST /case/new`, `GET /case/{id}/status`, `GET /cases`, `GET /healthz`.
 
+Evidence paths submitted through the form must sit under `EVIDENCE_ROOT` (default
+`./evidence`; several roots separated by `:`). A custom workspace must be a new directory
+under `CASE_DIR`. Anything else is rejected with HTTP 400.
+
 > [!WARNING]
-> The web GUI has **no authentication**, and it accepts arbitrary filesystem paths as
-> evidence. Keep it on `127.0.0.1`. To reach it remotely, use an SSH tunnel or put it
-> behind an authenticating reverse proxy. Never bind it to a public interface.
+> The web GUI has **no authentication**. Keep it on `127.0.0.1`. To reach it remotely, use
+> an SSH tunnel or put it behind an authenticating reverse proxy. Never bind it to a public
+> interface.
 
 ## Authentication
 
@@ -238,8 +242,9 @@ Extend the local baselines from `knowledge/`.
 The library logs through Python's `logging`, and the CLI configures it. Diagnostics go to
 stderr at WARNING by default. Use `-v` for INFO, `-vv` for DEBUG, or set `--log-level LEVEL`,
 which overrides `-v`. The flags work before or after the subcommand
-(`linuxir -v analyze ...` or `linuxir analyze ... -vv`). Product output, such as findings
-and paths, always prints to stdout.
+(`linuxir -v analyze ...` or `linuxir analyze ... -vv`), and counts on both sides add up.
+Product output, such as findings and paths, always prints to stdout. A one-line banner on
+stderr always says which runtime a run uses, including whether it is billed.
 
 ### Other environment variables
 
@@ -248,6 +253,7 @@ and paths, always prints to stdout.
 | `MAX_ITERATIONS` | Default for `--max-iterations` (10). |
 | `MAX_AGENT_CONCURRENCY` | Cap on parallel specialists. |
 | `CASE_DIR` | Where web-GUI cases are stored (default `./out`). |
+| `EVIDENCE_ROOT` | Directories the web GUI accepts evidence paths from (default `./evidence`; `:`-separated). |
 | `OBSIDIAN_HOST`, `OBSIDIAN_API_KEY` | Obsidian Local REST API for vault writes (default `http://localhost:27123`; local files otherwise). |
 
 ### Real-evidence results
@@ -283,7 +289,7 @@ The spoliation harness makes ten write/delete/modify attempts. It asserts that a
 are blocked, raised as exceptions, and logged:
 
 ```bash
-uv run python -m linuxir.guardrails.spoliation_test
+uv run linuxir spoliation-test        # or: uv run python -m linuxir.guardrails.spoliation_test
 uv run pytest tests/integration/test_spoliation.py -q
 ```
 

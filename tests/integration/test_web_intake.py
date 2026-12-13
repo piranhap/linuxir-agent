@@ -20,6 +20,7 @@ EVIDENCE = Path(__file__).resolve().parents[1] / "fixtures" / "evidence"
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("CASE_DIR", str(tmp_path))
+    monkeypatch.setenv("EVIDENCE_ROOT", str(EVIDENCE))
     monkeypatch.delenv("OBSIDIAN_API_KEY", raising=False)  # force local fallback
     return TestClient(create_app())
 
@@ -104,3 +105,28 @@ def test_case_new_relative_workspace_lands_in_case_dir(client, tmp_path):
     )
     assert r.status_code == 200, r.text
     assert Path(r.json()["workspace"]) == (tmp_path / "my-case").resolve()
+
+
+def test_case_new_rejects_evidence_outside_evidence_root(client):
+    for path in ["/", "/etc", str(EVIDENCE / ".." / "..")]:
+        r = client.post("/case/new", json={"client_name": "Acme", "evidence_paths": [path]})
+        assert r.status_code == 400, (path, r.text)
+        assert "EVIDENCE_ROOT" in r.json()["detail"]
+
+
+def test_case_new_rejects_reusing_a_workspace(client):
+    first = {"client_name": "Acme", "evidence_paths": [str(EVIDENCE)], "workspace": "shared"}
+    assert client.post("/case/new", json=first).status_code == 200
+    r = client.post("/case/new", json=first)
+    assert r.status_code == 400
+    assert "already exists" in r.json()["detail"]
+
+
+def test_case_new_server_misconfiguration_is_not_a_client_error(tmp_path, monkeypatch):
+    monkeypatch.setenv("CASE_DIR", str(tmp_path))
+    monkeypatch.setenv("EVIDENCE_ROOT", str(EVIDENCE))
+    monkeypatch.setenv("MAX_ITERATIONS", "ten")
+    monkeypatch.delenv("OBSIDIAN_API_KEY", raising=False)
+    client = TestClient(create_app(), raise_server_exceptions=False)
+    r = client.post("/case/new", json={"client_name": "Acme", "evidence_paths": [str(EVIDENCE)]})
+    assert r.status_code == 500

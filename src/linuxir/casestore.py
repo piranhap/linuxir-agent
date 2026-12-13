@@ -55,6 +55,10 @@ def detect_source_type(path: Path) -> str:
     return "unknown"
 
 
+class IntakeRejected(ValueError):
+    """A client-supplied intake value is not allowed (reported to the client as HTTP 400)."""
+
+
 class CaseIntake(BaseModel):
     """What the browser form posts to ``POST /case/new``."""
 
@@ -125,28 +129,59 @@ class CaseEntry:
 class CaseStore:
     """In-process registry of cases. One per server process; survives across requests."""
 
-    def __init__(self, case_dir: Path | None = None) -> None:
+    def __init__(
+        self, case_dir: Path | None = None, evidence_roots: list[Path] | None = None
+    ) -> None:
         self.case_dir = Path(case_dir or os.getenv("CASE_DIR", "./out")).resolve()
+        if evidence_roots is None:
+            raw = os.getenv("EVIDENCE_ROOT", "./evidence")
+            evidence_roots = [Path(r) for r in raw.split(os.pathsep) if r.strip()]
+        self.evidence_roots = [Path(r).expanduser().resolve() for r in evidence_roots]
         self._cases: dict[str, CaseEntry] = {}
 
-    def _workspace_for(self, case_id: str, requested: str | None) -> Path:
-        """Resolve a case workspace, confined to ``case_dir``.
+    @staticmethod
+    def _confine(requested: str, root: Path, what: str) -> Path:
+        """Resolve ``requested`` (relative to ``root``) and require it to stay under ``root``."""
+        base = str(root)
+        # Lexical check first, before the path touches the filesystem.
+        normalized = os.path.normpath(os.path.join(base, os.path.expanduser(requested)))
+        if normalized != base and not normalized.startswith(base + os.sep):
+            raise IntakeRejected(f"{what} must be inside {root}")
+        # Then follow symlinks, so a link under root cannot point out of it.
+        resolved = Path(normalized).resolve()
+        if not resolved.is_relative_to(root):
+            raise IntakeRejected(f"{what} must be inside {root}")
+        return resolved
 
-        The intake form is unauthenticated, so a client-supplied path must not
-        choose where the server creates directories. A relative path is taken
-        under ``case_dir``; anything that resolves outside it is rejected.
+    def _evidence_path(self, raw: str) -> Path:
+        """Confine an evidence path to one of the configured ``EVIDENCE_ROOT`` directories.
+
+        The intake form is unauthenticated, and the evidence scope is what the gateway's
+        read tools may open, so a client must not be able to scope a case to ``/``.
+        """
+        for root in self.evidence_roots:
+            try:
+                return self._confine(raw, root, "evidence path")
+            except IntakeRejected:
+                continue
+        roots = ", ".join(str(r) for r in self.evidence_roots) or "(none configured)"
+        raise IntakeRejected(f"evidence path {raw!r} must be inside EVIDENCE_ROOT: {roots}")
+
+    def _workspace_for(self, case_id: str, requested: str | None) -> Path:
+        """Resolve a fresh case workspace, confined to ``case_dir``.
+
+        The intake form is unauthenticated, so a client-supplied path must not choose
+        where the server creates directories, nor reuse another case's workspace (that
+        would mix chain-of-custody records).
         """
         if not requested:
             return self.case_dir / case_id
-        base = str(self.case_dir)
-        # Lexical check first, before the path touches the filesystem.
-        normalized = os.path.normpath(os.path.join(base, os.path.expanduser(requested)))
-        if not normalized.startswith(base + os.sep):
-            raise ValueError(f"workspace must be inside {self.case_dir}")
-        # Then follow symlinks, so a link inside case_dir cannot point out of it.
-        resolved = Path(normalized).resolve()
-        if not resolved.is_relative_to(self.case_dir):
-            raise ValueError(f"workspace must be inside {self.case_dir}")
+        resolved = self._confine(requested, self.case_dir, "workspace")
+        if resolved == self.case_dir:
+            raise IntakeRejected("workspace must be a directory inside CASE_DIR, not CASE_DIR")
+        in_use = {Path(e.state.workspace).resolve() for e in self._cases.values()}
+        if resolved.exists() or resolved in in_use:
+            raise IntakeRejected(f"workspace {resolved} already exists")
         return resolved
 
     def create(self, intake: CaseIntake) -> CaseEntry:
@@ -156,12 +191,16 @@ class CaseStore:
         sources = []
         scope: list[Path] = []
         for raw in intake.evidence_paths:
-            p = Path(raw).expanduser().resolve()
+            p = self._evidence_path(raw)
             sources.append({"path": str(p), "type": detect_source_type(p), "exists": p.exists()})
             scope.append(p)
 
         config = CaseConfig(case_id=case_id, evidence_scope=tuple(scope), workspace=workspace)
         config.ensure_workspace()
+        # Re-check after creating it: a symlink swapped in since _workspace_for() must not
+        # redirect the vault and audit writes outside CASE_DIR.
+        if not workspace.resolve().is_relative_to(self.case_dir):
+            raise IntakeRejected(f"workspace must be inside {self.case_dir}")
 
         now = _now()
         state = CaseState(

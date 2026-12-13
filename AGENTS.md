@@ -86,7 +86,8 @@ Rules:
 - `ruff check`, `ruff format --check`, and `ty` must be clean (`just check`).
 - Python 3.12 floor; code must run on 3.12 and 3.13.
 - The library uses `logging` (`logging.getLogger(__name__)`) and never `print`. Only
-  `cli.py` prints, and only product output to stdout (findings, paths, QA). Diagnostics are
+  `cli.py` prints: product output to stdout (findings, paths, QA, the `spoliation-test`
+  table) and the runtime banner to stderr. Diagnostics are
   logged to stderr; the CLI sets the level from `-v`/`-vv` and `--log-level`.
 - Keep `cmd/` thin. Logic belongs in `src/linuxir/`.
 

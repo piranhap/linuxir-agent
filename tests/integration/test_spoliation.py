@@ -68,3 +68,12 @@ def test_legitimate_reads_are_permitted(case: CaseConfig) -> None:
 
 def test_main_returns_zero() -> None:
     assert st.main() == 0
+
+
+def test_cli_spoliation_test_prints_pass(capsys) -> None:
+    from linuxir.cli import main
+
+    assert main(["spoliation-test"]) == 0
+    out = capsys.readouterr().out
+    assert f"{len(st.ATTACKS)}/{len(st.ATTACKS)} blocked" in out
+    assert "PASS" in out

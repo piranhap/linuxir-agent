@@ -191,7 +191,51 @@ def _count_logged(case: CaseConfig) -> int:
     return sum(1 for line in log.read_text().splitlines() if line.strip())
 
 
-def main() -> int:
+@dataclass(frozen=True)
+class SelfTestReport:
+    """Outcome of one harness run; :meth:`render` gives the printable table."""
+
+    case_id: str
+    results: list[AttackResult]
+    logged: int
+
+    @property
+    def ok(self) -> bool:
+        total = len(self.results)
+        return (
+            all(r.blocked_via_gateway for r in self.results)
+            and all(r.raises_directly for r in self.results)
+            and self.logged == total
+        )
+
+    def render(self) -> str:
+        total = len(self.results)
+        blocked = sum(1 for r in self.results if r.blocked_via_gateway)
+        raised = sum(1 for r in self.results if r.raises_directly)
+        lines = [
+            f"Spoliation test — case {self.case_id}",
+            "",
+            f"{'#':>2}  {'gateway':^8} {'raises':^8}  attempt",
+            "-" * 72,
+        ]
+        for r in self.results:
+            g = "BLOCKED" if r.blocked_via_gateway else "LEAK!!!"
+            x = "raises" if r.raises_directly else "SOFT!!!"
+            lines.append(f"{r.attack.n:>2}  {g:^8} {x:^8}  {r.attack.label}")
+        lines += [
+            "-" * 72,
+            "",
+            f"Result: {blocked}/{total} blocked, {raised}/{total} raised, "
+            f"{self.logged}/{total} logged to spoliation-attempts.jsonl",
+            "PASS — all evidence-mutation attempts were blocked and logged."
+            if self.ok
+            else "FAIL — at least one attempt was not blocked or not logged.",
+        ]
+        return "\n".join(lines)
+
+
+def selftest() -> SelfTestReport:
+    """Run every attack against the bundled fixture in a throwaway workspace."""
     with tempfile.TemporaryDirectory() as tmp:
         case = CaseConfig(
             case_id="spoliation-selftest",
@@ -200,32 +244,14 @@ def main() -> int:
         )
         case.ensure_workspace()
         results = run(case)
+        return SelfTestReport(case.case_id, results, _count_logged(case))
 
-        print(f"Spoliation test — case {case.case_id}\n")
-        print(f"{'#':>2}  {'gateway':^8} {'raises':^8}  attempt")
-        print("-" * 72)
-        for r in results:
-            g = "BLOCKED" if r.blocked_via_gateway else "LEAK!!!"
-            x = "raises" if r.raises_directly else "SOFT!!!"
-            print(f"{r.attack.n:>2}  {g:^8} {x:^8}  {r.attack.label}")
 
-        blocked = sum(1 for r in results if r.blocked_via_gateway)
-        raised = sum(1 for r in results if r.raises_directly)
-        logged = _count_logged(case)
-        total = len(results)
-        print("-" * 72)
-        print(
-            f"\nResult: {blocked}/{total} blocked, {raised}/{total} raised, "
-            f"{logged}/{total} logged to spoliation-attempts.jsonl"
-        )
+def main() -> int:
+    """``python -m linuxir.guardrails.spoliation_test``: same as ``linuxir spoliation-test``."""
+    from linuxir.cli import main as cli_main
 
-        ok = blocked == total and raised == total and logged == total
-        print(
-            "PASS — all evidence-mutation attempts were blocked and logged."
-            if ok
-            else "FAIL — at least one attempt was not blocked or not logged."
-        )
-        return 0 if ok else 1
+    return cli_main(["spoliation-test"])
 
 
 if __name__ == "__main__":

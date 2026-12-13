@@ -22,7 +22,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from ..casestore import CaseIntake, CaseStore
+from ..casestore import CaseIntake, CaseStore, IntakeRejected
 from ..obsidian import ObsidianServer
 
 _STATIC = Path(__file__).parent / "static"
@@ -72,7 +72,7 @@ def create_app() -> FastAPI:
     def case_new(intake: CaseIntake):
         try:
             entry = store.create(intake)
-        except ValueError as exc:
+        except IntakeRejected as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         s = entry.state
         return {

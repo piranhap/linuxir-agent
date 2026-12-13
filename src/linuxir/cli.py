@@ -15,11 +15,17 @@ from typing import Any
 
 from . import corrections
 from .config import CaseConfig
+from .llm import MODEL_REASONING
 from .report import write_reports
 
 logger = logging.getLogger(__name__)
 
 _LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
+
+
+def _banner(text: str) -> None:
+    """Say which runtime (and whether it is billed) before it starts, whatever the log level."""
+    print(text, file=sys.stderr, flush=True)
 
 
 def _run_analyze(args: argparse.Namespace) -> int:
@@ -31,7 +37,7 @@ def _run_analyze(args: argparse.Namespace) -> int:
         from .demo import demo_responder
         from .llm import FakeClient
 
-        logger.info("[offline] scripted demo client (no API calls) for case '%s'", case.case_id)
+        _banner(f"[offline] scripted demo client (no API calls) for case '{case.case_id}'")
         result = Coordinator(
             case, FakeClient(responder=demo_responder), max_iterations=max_iters
         ).run()
@@ -50,9 +56,9 @@ def _run_analyze(args: argparse.Namespace) -> int:
             )
         from .agentsdk_runtime import SubscriptionRuntime
 
-        logger.info(
-            "[subscription] Claude Agent SDK (no API key / no per-token billing) for case '%s'",
-            case.case_id,
+        _banner(
+            "[subscription] Claude Agent SDK (no API key / no per-token billing) "
+            f"for case '{case.case_id}'"
         )
         result = SubscriptionRuntime(
             case, model=args.model, effort=args.effort, max_iterations=max_iters
@@ -62,7 +68,7 @@ def _run_analyze(args: argparse.Namespace) -> int:
         from .agents.coordinator import Coordinator
         from .llm import get_client
 
-        logger.info("[api] Anthropic Messages API (billed) for case '%s'", case.case_id)
+        _banner(f"[api] Anthropic Messages API (billed) for case '{case.case_id}'")
         result = Coordinator(case, get_client(), max_iterations=max_iters).run()
 
     report_path, notes = write_reports(result)
@@ -169,20 +175,29 @@ def _chat_loop(report_path, args: argparse.Namespace) -> None:
 
                 client = get_client()
                 resp = client.messages.create(
-                    model=getattr(args, "model", None) or "claude-3-5-sonnet-20241022",
+                    model=getattr(args, "model", None) or MODEL_REASONING,
                     system=system_prompt,
                     messages=messages_api,
                     max_tokens=2048,
                 )
                 answer = resp.content[0].text if resp.content else ""
 
-            print(answer + "\n")
-            messages_api.append(
-                {"role": "assistant", "content": [{"type": "text", "text": answer}]}
-            )
         except (KeyboardInterrupt, EOFError):
             print("\nExiting QA mode.")
             break
+        except Exception as exc:  # an API/SDK failure must not lose the finished case
+            logger.debug("QA request failed", exc_info=True)
+            messages_api.pop()  # drop the unanswered user turn
+            print(f"(error: {type(exc).__name__}: {exc}; ask again or type 'exit')\n")
+            continue
+
+        if not answer.strip():
+            # The Messages API rejects empty text blocks; keep the history valid.
+            messages_api.pop()
+            print("(no answer; ask again)\n")
+            continue
+        print(answer + "\n")
+        messages_api.append({"role": "assistant", "content": [{"type": "text", "text": answer}]})
 
 
 def _transcript(messages: list[dict[str, Any]]) -> str:
@@ -197,6 +212,14 @@ def _transcript(messages: list[dict[str, Any]]) -> str:
     return "\n\n".join(lines)
 
 
+def _run_spoliation_test(args: argparse.Namespace) -> int:
+    from .guardrails.spoliation_test import selftest
+
+    report = selftest()
+    print(report.render())
+    return 0 if report.ok else 1
+
+
 def _run_serve(args: argparse.Namespace) -> int:
     import uvicorn
 
@@ -207,22 +230,23 @@ def _run_serve(args: argparse.Namespace) -> int:
     return 0
 
 
-def _logging_options() -> argparse.ArgumentParser:
-    """Logging flags, accepted both before and after the subcommand."""
+def _logging_options(prefix: str = "") -> argparse.ArgumentParser:
+    """Logging flags. Given before and after the subcommand, they are combined in main()."""
     opts = argparse.ArgumentParser(add_help=False)
-    # SUPPRESS so a subcommand's unset flag does not clobber one given before it.
     opts.add_argument(
         "-v",
         "--verbose",
+        dest=f"{prefix}verbose",
         action="count",
-        default=argparse.SUPPRESS,
+        default=0,
         help="More diagnostics on stderr (-v: info, -vv: debug).",
     )
     opts.add_argument(
         "--log-level",
+        dest=f"{prefix}log_level",
         type=str.upper,
         choices=_LOG_LEVELS,
-        default=argparse.SUPPRESS,
+        default=None,
         help="Explicit log level for diagnostics on stderr (overrides -v).",
     )
     return opts
@@ -244,6 +268,9 @@ def configure_logging(verbose: int = 0, log_level: str | None = None) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     log_opts = _logging_options()
+    # Subcommand flags get their own dests: argparse copies a subparser's namespace over
+    # the parent's, so a shared dest would let the later flag silently replace the earlier.
+    sub_log_opts = _logging_options("sub_")
     parser = argparse.ArgumentParser(
         prog="linuxir",
         description="LinuxIR Agent — multi-agent Linux DFIR triage with architectural "
@@ -253,7 +280,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
 
     analyze = sub.add_parser(
-        "analyze", help="Run an investigation against a case.", parents=[log_opts]
+        "analyze", help="Run an investigation against a case.", parents=[sub_log_opts]
     )
     analyze.add_argument("--case", required=True, help="Path to a case YAML file.")
     analyze.add_argument(
@@ -290,7 +317,7 @@ def main(argv: list[str] | None = None) -> int:
     analyze.set_defaults(func=_run_analyze)
 
     serve = sub.add_parser(
-        "serve", help="Launch the web GUI (FastAPI intake + status).", parents=[log_opts]
+        "serve", help="Launch the web GUI (FastAPI intake + status).", parents=[sub_log_opts]
     )
     serve.add_argument(
         "--host", default=None, help="Bind host (default 127.0.0.1 / LINUXIR_WEB_HOST)."
@@ -301,8 +328,18 @@ def main(argv: list[str] | None = None) -> int:
     serve.add_argument("--reload", action="store_true", help="Auto-reload on code changes (dev).")
     serve.set_defaults(func=_run_serve)
 
+    spol = sub.add_parser(
+        "spoliation-test",
+        help="Replay the evidence-mutation attacks and show that every one is blocked.",
+        parents=[sub_log_opts],
+    )
+    spol.set_defaults(func=_run_spoliation_test)
+
     args = parser.parse_args(argv)
-    configure_logging(getattr(args, "verbose", 0), getattr(args, "log_level", None))
+    sub_level = getattr(args, "sub_log_level", None)
+    if args.log_level and sub_level and args.log_level != sub_level:
+        parser.error(f"conflicting --log-level values: {args.log_level} and {sub_level}")
+    configure_logging(args.verbose + getattr(args, "sub_verbose", 0), sub_level or args.log_level)
     return args.func(args)
 
 
