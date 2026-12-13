@@ -176,9 +176,8 @@ class CaseStore:
         where the server creates directories, nor reuse another case's workspace (that
         would mix chain-of-custody records).
         """
-        if not requested:
-            return self.case_dir / case_id
-        resolved = self._confine(requested, self.case_dir, "workspace")
+        # The default name comes from the client name too, so it goes through the same guard.
+        resolved = self._confine(requested or case_id, self.case_dir, "workspace")
         if resolved == self.case_dir:
             raise IntakeRejected("workspace must be a directory inside CASE_DIR, not CASE_DIR")
         in_use = {Path(e.state.workspace).resolve() for e in self._cases.values()}
