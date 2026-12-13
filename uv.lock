@@ -1045,6 +1045,7 @@ source = { editable = "." }
 dependencies = [
     { name = "anthropic" },
     { name = "claude-agent-sdk" },
+    { name = "httpx" },
     { name = "pydantic" },
     { name = "pyyaml" },
 ]
@@ -1073,6 +1074,7 @@ requires-dist = [
     { name = "anthropic", specifier = ">=0.69" },
     { name = "claude-agent-sdk", specifier = ">=0.2.93" },
     { name = "fastapi", marker = "extra == 'web'", specifier = ">=0.110" },
+    { name = "httpx", specifier = ">=0.27" },
     { name = "pydantic", specifier = ">=2.7" },
     { name = "python-multipart", marker = "extra == 'web'", specifier = ">=0.0.9" },
     { name = "pyyaml", specifier = ">=6.0" },
