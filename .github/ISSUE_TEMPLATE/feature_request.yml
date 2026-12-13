@@ -1,0 +1,43 @@
+name: Feature request
+description: Suggest a new capability, adapter, or improvement.
+title: "feat: "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What triage task is hard or impossible today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: checkboxes
+    id: readonly
+    attributes:
+      label: Read-only guarantee
+      description: linuxir never modifies evidence. Every tool call goes through `ToolGateway.dispatch` and `ConstraintEnforcer.check`.
+      options:
+        - label: This feature can be done read-only, through the existing gateway.
+          required: true
+  - type: dropdown
+    id: theme
+    attributes:
+      label: Theme
+      options:
+        - "Defensibility (cheap, high-impact; tier-1)"
+        - "Accuracy and adversarial review (tier-2)"
+        - "Scale and tool breadth (tier-3)"
+        - "Other / not sure"
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else

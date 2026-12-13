@@ -1,0 +1,27 @@
+# gitleaks configuration for linuxir.
+#
+# Extends the upstream default ruleset; nothing is blanket-allowed.
+# Every allowlist entry below is scoped to one rule AND one path AND one
+# value shape, and carries the reason it is a false positive.
+#
+# Run locally: `just secrets` (or `gitleaks git --redact .`).
+
+title = "linuxir gitleaks config"
+
+[extend]
+useDefault = true
+
+# out/for577/audit/agent-messages.jsonl is a committed sample run output.
+# Line 2 is a `finding_update` event whose `ids` array lists kebab-case
+# finding identifiers (e.g. "web01-root-cred-access"). The word "cred" next
+# to a high-entropy-looking slug trips `generic-api-key`. The values are
+# finding IDs, not credentials. Scoped to that rule, that file, and
+# kebab-case lowercase slugs only, so a real key added to the file would
+# still be reported.
+[[allowlists]]
+description = "Finding IDs in committed sample audit log (not credentials)"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^out/for577/audit/agent-messages\.jsonl$''']
+regexTarget = "secret"
+regexes = ['''^[a-z0-9]+(?:-[a-z0-9]+)+$''']
