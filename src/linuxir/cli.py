@@ -215,6 +215,15 @@ def _transcript(messages: list[dict[str, Any]]) -> str:
 def _run_spoliation_test(args: argparse.Namespace) -> int:
     from .guardrails.spoliation_test import selftest
 
+    if not (
+        args.verbose
+        or getattr(args, "sub_verbose", 0)
+        or args.log_level
+        or getattr(args, "sub_log_level", None)
+    ):
+        # Every attack is supposed to be blocked; the table reports them, so the
+        # per-block gateway warnings are noise here unless asked for with -v.
+        logging.getLogger("linuxir.gateway").setLevel(logging.ERROR)
     report = selftest()
     print(report.render())
     return 0 if report.ok else 1
