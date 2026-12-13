@@ -8,7 +8,7 @@ distills the human-readable narrative from those events after a run.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from .agents.coordinator import InvestigationResult
@@ -18,7 +18,7 @@ def record(case_corrections_dir: Path, title: str, detail: str) -> None:
     """Append a single self-correction entry."""
     log = case_corrections_dir / "self-learning-log.md"
     log.parent.mkdir(parents=True, exist_ok=True)
-    ts = datetime.now(timezone.utc).isoformat()
+    ts = datetime.now(UTC).isoformat()
     entry = f"\n## {ts} — {title}\n\n{detail}\n"
     with log.open("a", encoding="utf-8") as fh:
         if log.stat().st_size == 0:

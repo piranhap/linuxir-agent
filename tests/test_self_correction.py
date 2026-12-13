@@ -22,7 +22,6 @@ from linuxir.gateway import ToolGateway
 from linuxir.llm import FakeClient, text, tool_call
 from linuxir.tools import build_tools
 
-
 # -- 1. the pure detector ---------------------------------------------------------
 
 def test_recovery_hint_vol3_unavailable() -> None:

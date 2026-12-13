@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 from collections import OrderedDict
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from ..findings import Confidence, Finding
 
@@ -90,7 +90,7 @@ def _techs(f: Finding) -> set[str]:
     return set(re.findall(r"T\d{4}(?:\.\d{3})?", f.technique or ""))
 
 
-def categorize(findings: list[Finding]) -> "OrderedDict[str, list[Finding]]":
+def categorize(findings: list[Finding]) -> OrderedDict[str, list[Finding]]:
     cats: OrderedDict[str, list[Finding]] = OrderedDict((k, []) for k in _CATEGORIES)
     for f in findings:
         techs = {t.split(".")[0] for t in _techs(f)}
@@ -152,7 +152,7 @@ def _earliest_timestamp(findings: list[Finding]) -> str | None:
         for syslog, epoch, iso in _TS.findall(f.source_tool_output):
             raw.append((syslog, epoch, iso))
             if epoch:
-                years.append(datetime.fromtimestamp(int(epoch), timezone.utc).year)
+                years.append(datetime.fromtimestamp(int(epoch), UTC).year)
             elif iso:
                 years.append(int(iso[:4]))
     anchor_year = min(years) if years else None
@@ -161,7 +161,7 @@ def _earliest_timestamp(findings: list[Finding]) -> str | None:
     for syslog, epoch, iso in raw:
         try:
             if epoch:
-                dt = datetime.fromtimestamp(int(epoch), timezone.utc).replace(tzinfo=None)
+                dt = datetime.fromtimestamp(int(epoch), UTC).replace(tzinfo=None)
                 parsed.append((dt, f"{dt:%Y-%m-%d %H:%M:%S} UTC"))
             elif iso:
                 parsed.append((datetime.fromisoformat(iso.replace("T", " ")), iso))

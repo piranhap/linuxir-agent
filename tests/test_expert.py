@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 from linuxir.agents import linux_ir_expert as expert
 from linuxir.audit import JSONLAuditLogger
 from linuxir.findings import Confidence, Finding
 
 # A no-LLM narrative stub (the deterministic enrichment is what we assert).
-ASK = lambda system, user: "narrative."  # noqa: E731
+ASK = lambda system, user: "narrative."
 
 
 def _f(fid, agent, *, desc="", out="", tech=None) -> Finding:

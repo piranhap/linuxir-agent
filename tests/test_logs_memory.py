@@ -80,7 +80,7 @@ def test_find_gaps_ranks_largest_first_and_ignores_hourly_cron(tmp_path) -> None
     # but a genuine multi-hour silence should rank first.
     log = tmp_path / "var/log/auth.log"
     log.parent.mkdir(parents=True)
-    lines = [f"Jun  3 0{h}:17:01 h CRON[1]: session opened" for h in range(0, 6)]
+    lines = [f"Jun  3 0{h}:17:01 h CRON[1]: session opened" for h in range(6)]
     lines.append("Jun  3 14:17:01 h CRON[1]: session opened")  # ~8h silence after 05:17
     log.write_text("\n".join(lines) + "\n")
     out = logs.find_gaps([tmp_path])

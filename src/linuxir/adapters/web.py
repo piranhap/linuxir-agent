@@ -20,24 +20,25 @@ _WEB_GLOBS = ("web_access.log", "access_log", "access.log", "access_log.[0-9]",
 
 # Combined log: IP - - [time] "METHOD path proto" status size "ref" "ua"
 import re
+
 _LINE = re.compile(
     r'^(?P<ip>\S+)\s+\S+\s+\S+\s+\[(?P<t>[^\]]+)\]\s+"(?P<method>\S+)\s+(?P<path>\S+)[^"]*"'
     r'\s+(?P<status>\d{3})\s+(?P<size>\S+)\s+"(?P<ref>[^"]*)"\s+"(?P<ua>[^"]*)"')
 
 # (label, regex over the URL-decoded request path+query)
-_SIGNATURES: tuple[tuple[str, "re.Pattern[str]"], ...] = (
-    ("sqli", re.compile(r"union\s+select|'\s*or\s*'?1'?\s*=\s*'?1|sleep\(|benchmark\(|information_schema", re.I)),
-    ("traversal/LFI", re.compile(r"\.\./|/etc/passwd|/proc/self|php://|file://", re.I)),
-    ("rce/cmd", re.compile(r";\s*(id|uname|whoami|cat|bash|sh|wget|curl)\b|\bcmd=|\bexec=|/bin/(ba)?sh|nc\s|\|\s*(ba)?sh", re.I)),
-    ("reverse-shell", re.compile(r"/dev/tcp/|bash\s+-i|mkfifo|0>&1|\bnc\b.*\b-e\b", re.I)),
-    ("plugin-exploit", re.compile(r"revslider|fckeditor|tinymce|timthumb|admin-ajax\.php\?action=", re.I)),
-    ("webshell-name", re.compile(r"(?:c99|r57|wso|b374k|weevely)\.ph(p|tml)|/(shell|cmd|backdoor)\.php", re.I)),
-    ("upload", re.compile(r"/wp-content/uploads/.*\.ph(p|tml)|/uploads/.*\.ph(p|tml)", re.I)),
+_SIGNATURES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("sqli", re.compile(r"union\s+select|'\s*or\s*'?1'?\s*=\s*'?1|sleep\(|benchmark\(|information_schema", re.IGNORECASE)),
+    ("traversal/LFI", re.compile(r"\.\./|/etc/passwd|/proc/self|php://|file://", re.IGNORECASE)),
+    ("rce/cmd", re.compile(r";\s*(id|uname|whoami|cat|bash|sh|wget|curl)\b|\bcmd=|\bexec=|/bin/(ba)?sh|nc\s|\|\s*(ba)?sh", re.IGNORECASE)),
+    ("reverse-shell", re.compile(r"/dev/tcp/|bash\s+-i|mkfifo|0>&1|\bnc\b.*\b-e\b", re.IGNORECASE)),
+    ("plugin-exploit", re.compile(r"revslider|fckeditor|tinymce|timthumb|admin-ajax\.php\?action=", re.IGNORECASE)),
+    ("webshell-name", re.compile(r"(?:c99|r57|wso|b374k|weevely)\.ph(p|tml)|/(shell|cmd|backdoor)\.php", re.IGNORECASE)),
+    ("upload", re.compile(r"/wp-content/uploads/.*\.ph(p|tml)|/uploads/.*\.ph(p|tml)", re.IGNORECASE)),
 )
 _SCANNER_UA = re.compile(r"sqlmap|nikto|nmap|gobuster|dirb|wpscan|masscan|hydra|nuclei|"
-                         r"feroxbuster|wfuzz|python-requests|go-http-client|curl/", re.I)
+                         r"feroxbuster|wfuzz|python-requests|go-http-client|curl/", re.IGNORECASE)
 # A web-shell command invocation: an uploaded .php hit with a command-ish query param.
-_SHELL_CALL = re.compile(r"\.ph(p|tml)\?.*\b(x|c|cmd|exec|q|e|0|shell)=", re.I)
+_SHELL_CALL = re.compile(r"\.ph(p|tml)\?.*\b(x|c|cmd|exec|q|e|0|shell)=", re.IGNORECASE)
 
 
 def parse_access(roots: list[Path], max_lines: int = 5_000_000) -> str:

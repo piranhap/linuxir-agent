@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from linuxir.adapters import intel
 from linuxir.audit import JSONLAuditLogger
 from linuxir.config import CaseConfig

@@ -32,14 +32,14 @@ from typing import Any
 
 from .agents.auditor import audit_findings
 from .agents.coordinator import (
+    _MEMORY_EXT,
+    _PCAP_EXT,
     InvestigationResult,
     correlate_findings,
     find_by_ext,
-    _MEMORY_EXT,
-    _PCAP_EXT,
 )
-from .agents.linux_ir_expert import enrich as expert_enrich
 from .agents.disk_agent import make_disk_agent
+from .agents.linux_ir_expert import enrich as expert_enrich
 from .agents.log_agent import make_log_agent
 from .agents.loop import AgentResult
 from .agents.memory_agent import make_memory_agent

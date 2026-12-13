@@ -12,10 +12,10 @@ to a subprocess that bypasses ``enforcer.check``.
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
-import uuid
 
 from .audit import JSONLAuditLogger
 from .config import CaseConfig

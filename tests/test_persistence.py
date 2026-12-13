@@ -7,7 +7,6 @@ preserve the setuid bit, so that case is constructed at runtime).
 from __future__ import annotations
 
 import os
-import stat
 from pathlib import Path
 
 from linuxir.adapters import disk

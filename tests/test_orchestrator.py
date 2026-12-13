@@ -11,8 +11,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
-
 from linuxir.agents.coordinator import Coordinator
 from linuxir.config import CaseConfig
 from linuxir.demo import demo_responder

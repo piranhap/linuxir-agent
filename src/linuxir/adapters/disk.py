@@ -18,7 +18,7 @@ import re
 import stat
 from pathlib import Path
 
-from .base import BinaryResult, run_binary, summarize
+from .base import run_binary, summarize
 
 MAX_READ_BYTES = 256 * 1024
 

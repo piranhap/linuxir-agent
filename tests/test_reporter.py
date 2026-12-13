@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from linuxir.adapters.intel import IntelResult
 from linuxir.agents import persona_builder, reporter
 from linuxir.agents.coordinator import InvestigationResult

@@ -19,19 +19,21 @@ import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from datetime import UTC
 from pathlib import Path
 from typing import Any
 
+from .. import selfcorrect
 from ..audit import JSONLAuditLogger
 from ..config import CaseConfig
 from ..findings import Finding
 from ..gateway import ToolGateway
 from ..llm import MODEL_AUDITOR, MODEL_EXPERT
-from .. import selfcorrect
 from ..tools import build_tools
 from .auditor import audit_findings, messages_ask
 from .disk_agent import make_disk_agent
-from .linux_ir_expert import ExpertResult, enrich as expert_enrich
+from .linux_ir_expert import ExpertResult
+from .linux_ir_expert import enrich as expert_enrich
 from .log_agent import make_log_agent
 from .loop import AgentResult
 from .memory_agent import make_memory_agent
@@ -223,12 +225,12 @@ class Coordinator:
 
     def _append_self_learning(self, title: str, detail: str) -> None:
         """Append a self-learning entry (inline to avoid importing corrections.py = cycle)."""
-        from datetime import datetime, timezone
+        from datetime import datetime
         log = self.case.corrections_dir / "self-learning-log.md"
         log.parent.mkdir(parents=True, exist_ok=True)
         prefix = "# Self-learning log\n" if not log.exists() or log.stat().st_size == 0 else ""
         with log.open("a", encoding="utf-8") as fh:
-            fh.write(f"{prefix}\n## {datetime.now(timezone.utc).isoformat()} — {title}\n\n{detail}\n")
+            fh.write(f"{prefix}\n## {datetime.now(UTC).isoformat()} — {title}\n\n{detail}\n")
 
     def _needs_reanalysis(self, result: InvestigationResult) -> bool:
         """Driven by the IR-expert pass: re-run when it flags an unresolved gap (bounded to
