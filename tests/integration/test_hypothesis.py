@@ -9,6 +9,7 @@ the handler never receives it.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from pathlib import Path
 
@@ -144,3 +145,19 @@ def test_loop_attributes_turn_usage_to_tool_calls(tmp_path) -> None:
         model="m",
     )
     assert _calls(gw)[0]["usage"] == {"input_tokens": 1500, "output_tokens": 60}
+
+
+def test_tool_call_id_is_cleared_after_dispatch(tmp_path) -> None:
+    gw = _gateway(tmp_path)
+    seen: list[str | None] = []
+    spec = gw._tools["list_directory"]
+    original = spec.handler
+
+    def spy(inp, ctx):
+        seen.append(ctx.current_tool_call_id)
+        return original(inp, ctx)
+
+    gw._tools["list_directory"] = dataclasses.replace(spec, handler=spy)
+    gw.dispatch("list_directory", {"path": str(gw.case.evidence_scope[0])})
+    assert seen and seen[0] is not None
+    assert gw.context.current_tool_call_id is None

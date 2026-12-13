@@ -147,7 +147,8 @@ class CaseStore:
         normalized = os.path.normpath(os.path.join(base, os.path.expanduser(requested)))
         if normalized == base:
             return root
-        if not normalized.startswith(base + os.sep):
+        prefix = base if base.endswith(os.sep) else base + os.sep  # root may be "/"
+        if not normalized.startswith(prefix):
             raise IntakeRejected(f"{what} must be inside {root}")
         # Then follow symlinks, so a link under root cannot point out of it.
         resolved = Path(normalized).resolve()
@@ -161,11 +162,15 @@ class CaseStore:
         The intake form is unauthenticated, and the evidence scope is what the gateway's
         read tools may open, so a client must not be able to scope a case to ``/``.
         """
+        candidates: list[Path] = []
         for root in self.evidence_roots:
             try:
-                return self._confine(raw, root, "evidence path")
+                candidates.append(self._confine(raw, root, "evidence path"))
             except IntakeRejected:
                 continue
+        if candidates:
+            # A relative path can match under several roots: prefer the one that exists.
+            return next((c for c in candidates if c.exists()), candidates[0])
         roots = ", ".join(str(r) for r in self.evidence_roots) or "(none configured)"
         raise IntakeRejected(f"evidence path {raw!r} must be inside EVIDENCE_ROOT: {roots}")
 
@@ -185,10 +190,28 @@ class CaseStore:
             raise IntakeRejected(f"workspace {resolved} already exists")
         return resolved
 
+    def _claim_workspace(self, workspace: Path) -> None:
+        """Create the workspace directory itself, atomically, and confirm it is ours.
+
+        ``mkdir(exist_ok=False)`` is the reservation: of two concurrent requests for the
+        same path, exactly one creates it. The containment re-check runs before any
+        subdirectory is made, so a symlink swapped in after :meth:`_workspace_for` cannot
+        redirect the vault and audit directories outside ``case_dir``.
+        """
+        workspace.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            workspace.mkdir(exist_ok=False)
+        except FileExistsError as exc:
+            raise IntakeRejected(f"workspace {workspace} already exists") from exc
+        if workspace.is_symlink() or not workspace.resolve().is_relative_to(self.case_dir):
+            if not workspace.is_symlink():
+                workspace.rmdir()  # the empty directory we just made
+            raise IntakeRejected(f"workspace must be inside {self.case_dir}")
+
     def create(self, intake: CaseIntake) -> CaseEntry:
         case_id = f"{_slug(intake.client_name)}-{uuid.uuid4().hex[:6]}"
-        workspace = self._workspace_for(case_id, intake.workspace)
 
+        # Validate every client-supplied path before creating anything on disk.
         sources = []
         scope: list[Path] = []
         for raw in intake.evidence_paths:
@@ -196,12 +219,11 @@ class CaseStore:
             sources.append({"path": str(p), "type": detect_source_type(p), "exists": p.exists()})
             scope.append(p)
 
+        workspace = self._workspace_for(case_id, intake.workspace)
+        self._claim_workspace(workspace)
+
         config = CaseConfig(case_id=case_id, evidence_scope=tuple(scope), workspace=workspace)
         config.ensure_workspace()
-        # Re-check after creating it: a symlink swapped in since _workspace_for() must not
-        # redirect the vault and audit writes outside CASE_DIR.
-        if not workspace.resolve().is_relative_to(self.case_dir):
-            raise IntakeRejected(f"workspace must be inside {self.case_dir}")
 
         now = _now()
         state = CaseState(

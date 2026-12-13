@@ -54,7 +54,7 @@ the `dev` dependency group.
 | `just sbom` | CycloneDX SBOM to `dist/linuxir-sbom.cdx.json`. |
 | `just build` | `uv build` (sdist and wheel). Not an install. |
 | `just check` | Pre-push gate: format check, lint, typecheck, tests. |
-| `just release-check` | `check`, `audit`, `build`, `sbom`, then `twine check` and `docz validate --strict` (skipped if docz is absent). |
+| `just release-check` | `check`, `audit`, `secrets`, `build`, `sbom`, then `twine check` and `docz validate --strict` (skipped if docz is absent). Needs network (pip-audit) and `gitleaks` on PATH (`secrets` exits 127 without it). |
 | `just validate` | `docz validate` over `docs/`. |
 | `just serve` | Web GUI on `127.0.0.1:8080`. |
 | `just demo` | Offline pipeline run on `cases/sample-case.yaml` (no network, no key). |

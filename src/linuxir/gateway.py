@@ -152,7 +152,6 @@ class ToolGateway:
         only); it is attributed to every tool call that turn emitted in the audit log.
         """
         call_id = str(uuid.uuid4())
-        self.context.current_tool_call_id = call_id
 
         # The hypothesis travels in the tool input (every schema carries the field); pull it
         # out here so it is recorded *before* execution and never reaches the handler.
@@ -191,6 +190,9 @@ class ToolGateway:
         # invariant survives `python -O`.)
         if spec is None:
             raise RuntimeError(f"unregistered tool '{tool_name}' passed the enforcer")
+        # Handlers read the id to tie their records (e.g. findings) to this audited call;
+        # it is cleared afterwards so nothing outside dispatch() inherits a stale id.
+        self.context.current_tool_call_id = call_id
         try:
             result = spec.handler(tool_input, self.context)
         except Exception as exc:  # noqa: BLE001 — adapter errors are reported, not fatal
@@ -206,6 +208,8 @@ class ToolGateway:
             )
             logger.info("tool error in %s (agent=%s): %r", tool_name, agent, exc)
             return f"[tool error] {tool_name}: {exc!r}"
+        finally:
+            self.context.current_tool_call_id = None
 
         result = result if isinstance(result, str) else str(result)
         self.audit.log_call(

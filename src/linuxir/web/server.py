@@ -16,6 +16,7 @@ SSE run stream that drives the orchestrator.
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -38,9 +39,18 @@ def _load_dotenv() -> None:
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, _, val = line.partition("=")
-        key, val = key.strip(), val.strip()
+        key, val = key.strip(), _dotenv_value(val)
         if key and key not in os.environ:
             os.environ[key] = val
+
+
+def _dotenv_value(raw: str) -> str:
+    """Value of a .env line: quoted values are kept verbatim, unquoted ones lose a trailing
+    ``# comment`` (a ``#`` preceded by whitespace, as in ``.env.template``)."""
+    raw = raw.strip()
+    if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "\"'":
+        return raw[1:-1]
+    return re.split(r"\s+#", raw, maxsplit=1)[0].strip() if not raw.startswith("#") else ""
 
 
 def create_app() -> FastAPI:

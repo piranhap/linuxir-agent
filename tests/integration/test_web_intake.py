@@ -11,8 +11,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from linuxir.casestore import detect_source_type
-from linuxir.web.server import create_app
+from linuxir.casestore import CaseIntake, CaseStore, IntakeRejected, detect_source_type
+from linuxir.web.server import _dotenv_value, create_app
 
 EVIDENCE = Path(__file__).resolve().parents[1] / "fixtures" / "evidence"
 
@@ -130,3 +130,81 @@ def test_case_new_server_misconfiguration_is_not_a_client_error(tmp_path, monkey
     client = TestClient(create_app(), raise_server_exceptions=False)
     r = client.post("/case/new", json={"client_name": "Acme", "evidence_paths": [str(EVIDENCE)]})
     assert r.status_code == 500
+
+
+def test_dotenv_values_drop_inline_comments_but_keep_quoted_text():
+    assert _dotenv_value('./evidence           # web GUI only (":"-separated)') == "./evidence"
+    assert _dotenv_value("   # only a comment") == ""
+    assert _dotenv_value("") == ""
+    assert _dotenv_value('"a # not a comment"') == "a # not a comment"
+    assert _dotenv_value("abc#def") == "abc#def"
+
+
+def test_env_template_values_parse_cleanly():
+    template = Path(__file__).resolve().parents[2] / ".env.template"
+    for line in template.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        _, _, raw = line.partition("=")
+        assert "#" not in _dotenv_value(raw), line
+
+
+def test_concurrent_requests_for_one_workspace_get_one_winner(tmp_path):
+    import threading
+
+    store = CaseStore(case_dir=tmp_path / "cases", evidence_roots=[EVIDENCE])
+    intake = CaseIntake(client_name="Acme", evidence_paths=[str(EVIDENCE)], workspace="shared")
+    results: list[str] = []
+    barrier = threading.Barrier(8)
+
+    def worker():
+        barrier.wait()
+        try:
+            store.create(intake)
+            results.append("ok")
+        except IntakeRejected:
+            results.append("rejected")
+
+    threads = [threading.Thread(target=worker) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert results.count("ok") == 1
+    assert results.count("rejected") == 7
+
+
+def test_symlinked_workspace_creates_nothing_outside(tmp_path):
+    cases = tmp_path / "cases"
+    cases.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (cases / "ws").symlink_to(outside, target_is_directory=True)
+    store = CaseStore(case_dir=cases, evidence_roots=[EVIDENCE])
+    # Bypass the pre-check to model a symlink swapped in after it ran.
+    with pytest.raises(IntakeRejected):
+        store._claim_workspace(cases / "ws")
+    assert list(outside.iterdir()) == []
+
+
+def test_rejected_evidence_leaves_no_workspace(tmp_path):
+    cases = tmp_path / "cases"
+    store = CaseStore(case_dir=cases, evidence_roots=[EVIDENCE])
+    with pytest.raises(IntakeRejected):
+        store.create(CaseIntake(client_name="Acme", evidence_paths=["/etc"], workspace="ws"))
+    assert not (cases / "ws").exists()
+
+
+def test_filesystem_root_as_evidence_root_allows_absolute_paths(tmp_path):
+    store = CaseStore(case_dir=tmp_path, evidence_roots=[Path("/")])
+    assert store._evidence_path(str(EVIDENCE)) == EVIDENCE.resolve()
+
+
+def test_relative_evidence_prefers_the_root_where_it_exists(tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir()
+    (b / "host2").mkdir(parents=True)
+    store = CaseStore(case_dir=tmp_path / "cases", evidence_roots=[a, b])
+    assert store._evidence_path("host2") == (b / "host2").resolve()
+    assert store._evidence_path("missing") == (a / "missing").resolve()

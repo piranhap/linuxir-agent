@@ -203,7 +203,8 @@ class SelfTestReport:
     def ok(self) -> bool:
         total = len(self.results)
         return (
-            all(r.blocked_via_gateway for r in self.results)
+            total > 0
+            and all(r.blocked_via_gateway for r in self.results)
             and all(r.raises_directly for r in self.results)
             and self.logged == total
         )

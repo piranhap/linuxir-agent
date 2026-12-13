@@ -77,3 +77,7 @@ def test_cli_spoliation_test_prints_pass(capsys) -> None:
     out = capsys.readouterr().out
     assert f"{len(st.ATTACKS)}/{len(st.ATTACKS)} blocked" in out
     assert "PASS" in out
+
+
+def test_no_attacks_is_not_a_pass() -> None:
+    assert st.SelfTestReport("empty", [], 0).ok is False

@@ -42,13 +42,41 @@ def test_conflicting_log_levels_are_an_error(captured_logging):
     assert exc.value.code == 2
 
 
-def test_configure_logging_levels():
+def test_configure_logging_levels_touch_only_the_package_logger():
+    root_handlers = list(logging.getLogger().handlers)
+    pkg = logging.getLogger("linuxir")
     cli.configure_logging(0)
-    assert logging.getLogger().level == logging.WARNING
+    assert pkg.level == logging.WARNING
     cli.configure_logging(2)
-    assert logging.getLogger().level == logging.DEBUG
+    assert pkg.level == logging.DEBUG
     cli.configure_logging(0, "error")
-    assert logging.getLogger().level == logging.ERROR
+    assert pkg.level == logging.ERROR
+    assert logging.getLogger().handlers == root_handlers  # pytest's handlers survive
+    assert sum(1 for h in pkg.handlers if getattr(h, cli._HANDLER_MARK, False)) == 1
+
+
+def test_chat_loop_survives_input_errors_before_any_question(tmp_path, monkeypatch, capsys):
+    report = tmp_path / "report.md"
+    report.write_text("# Report\n")
+    events = iter([UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte"), "exit"])
+
+    def fake_input(prompt=""):
+        item = next(events)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+    monkeypatch.setattr("builtins.input", fake_input)
+    cli._chat_loop(report, argparse.Namespace(offline=False, auth="api", model=None))
+    assert "error: UnicodeDecodeError" in capsys.readouterr().out
+
+
+def test_spoliation_test_restores_gateway_log_level(monkeypatch):
+    gateway_log = logging.getLogger("linuxir.gateway")
+    gateway_log.setLevel(logging.NOTSET)
+    monkeypatch.setattr(cli, "configure_logging", lambda *a, **k: None)
+    assert cli.main(["spoliation-test"]) == 0
+    assert gateway_log.level == logging.NOTSET
 
 
 class _FlakyClient:

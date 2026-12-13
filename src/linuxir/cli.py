@@ -124,6 +124,7 @@ def _chat_loop(report_path, args: argparse.Namespace) -> None:
     messages_api: list[dict[str, Any]] = []
 
     while True:
+        asked = False  # whether this turn's user message is in messages_api
         try:
             user_input = input("User > ").strip()
             if user_input.lower() in ("exit", "quit"):
@@ -132,6 +133,7 @@ def _chat_loop(report_path, args: argparse.Namespace) -> None:
                 continue
 
             messages_api.append({"role": "user", "content": [{"type": "text", "text": user_input}]})
+            asked = True
             print("Agent > ", end="", flush=True)
 
             if args.auth == "subscription":
@@ -187,7 +189,8 @@ def _chat_loop(report_path, args: argparse.Namespace) -> None:
             break
         except Exception as exc:  # an API/SDK failure must not lose the finished case
             logger.debug("QA request failed", exc_info=True)
-            messages_api.pop()  # drop the unanswered user turn
+            if asked:
+                messages_api.pop()  # drop the unanswered user turn
             print(f"(error: {type(exc).__name__}: {exc}; ask again or type 'exit')\n")
             continue
 
@@ -223,8 +226,15 @@ def _run_spoliation_test(args: argparse.Namespace) -> int:
     ):
         # Every attack is supposed to be blocked; the table reports them, so the
         # per-block gateway warnings are noise here unless asked for with -v.
-        logging.getLogger("linuxir.gateway").setLevel(logging.ERROR)
-    report = selftest()
+        gateway_log = logging.getLogger("linuxir.gateway")
+        previous = gateway_log.level
+        gateway_log.setLevel(logging.ERROR)
+        try:
+            report = selftest()
+        finally:
+            gateway_log.setLevel(previous)
+    else:
+        report = selftest()
     print(report.render())
     return 0 if report.ok else 1
 
@@ -261,18 +271,27 @@ def _logging_options(prefix: str = "") -> argparse.ArgumentParser:
     return opts
 
 
+_HANDLER_MARK = "_linuxir_cli_handler"
+
+
 def configure_logging(verbose: int = 0, log_level: str | None = None) -> None:
-    """Send ``linuxir`` diagnostics to stderr at the requested level."""
+    """Send ``linuxir`` diagnostics to stderr at the requested level.
+
+    Only the ``linuxir`` logger is touched, never the root logger, so a host program's
+    (or pytest's) handlers survive repeated calls. Records still propagate to the root.
+    """
     if log_level:
         level = getattr(logging, log_level.upper())
     else:
         level = {0: logging.WARNING, 1: logging.INFO}.get(verbose, logging.DEBUG)
-    logging.basicConfig(
-        level=level,
-        stream=sys.stderr,
-        format="%(levelname)s %(name)s: %(message)s",
-        force=True,
-    )
+    pkg = logging.getLogger("linuxir")
+    for h in [h for h in pkg.handlers if getattr(h, _HANDLER_MARK, False)]:
+        pkg.removeHandler(h)
+    handler = logging.StreamHandler(sys.stderr)
+    handler.setFormatter(logging.Formatter("%(levelname)s %(name)s: %(message)s"))
+    setattr(handler, _HANDLER_MARK, True)
+    pkg.addHandler(handler)
+    pkg.setLevel(level)
 
 
 def main(argv: list[str] | None = None) -> int:

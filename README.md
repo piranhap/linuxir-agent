@@ -310,7 +310,7 @@ The rest of the pipeline also keeps findings honest:
 ```bash
 just setup           # uv sync (all extras + dev group) and install pre-commit hooks
 just check           # format check, lint, typecheck, all test tiers
-just release-check   # check + pip-audit, build, twine check, SBOM, docz validate --strict
+just release-check   # check + pip-audit, gitleaks, build, twine check, SBOM, docz validate --strict
 just secrets         # gitleaks scan (needs gitleaks on PATH)
 ```
 
