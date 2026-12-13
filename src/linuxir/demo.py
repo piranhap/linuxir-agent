@@ -87,8 +87,11 @@ def demo_responder(kwargs: dict[str, Any]) -> FakeMessage:
         prompt = messages[-1]["content"]
         low = prompt.lower()
         unsupported = (
-            "meterpreter" in low or "metasploit" in low or "moscow" in low
-            or "russia" in low or "TOOL OUTPUT CITED:\n```\n\n```" in prompt
+            "meterpreter" in low
+            or "metasploit" in low
+            or "moscow" in low
+            or "russia" in low
+            or "TOOL OUTPUT CITED:\n```\n\n```" in prompt
         )
         if unsupported:
             return text(
@@ -118,40 +121,54 @@ def demo_responder(kwargs: dict[str, Any]) -> FakeMessage:
             systemd = _output_for(records, "persistence_check_systemd")
             keys = _output_for(records, "check_authorized_keys")
             return tool_call(
-                ("d4", "record_finding", {
-                    "id": "cron-persistence-backdoor",
-                    "title": "Cron persistence: C2 beacon installed as 'apache-monitor'",
-                    "description": "An /etc/cron.d entry runs `curl … | bash` every minute "
-                                   "from 185.220.101.47 — a per-minute C2 beacon masquerading "
-                                   "as an apache monitor.",
-                    "technique": "T1053.003 (Cron)",
-                    "confidence": "HIGH",
-                    "evidence_refs": [f"{root}/etc/cron.d/apache-monitor"],
-                    "source_tool_output": cron,
-                }),
-                ("d5", "record_finding", {
-                    "id": "ssh-authorized-key-backdoor",
-                    "title": "Unauthorized SSH key added to /root/.ssh/authorized_keys",
-                    "description": "An attacker ed25519 key grants persistent root SSH access.",
-                    "technique": "T1098.004 (SSH authorized_keys)",
-                    "confidence": "HIGH",
-                    "evidence_refs": [f"{root}/root/.ssh/authorized_keys"],
-                    "source_tool_output": keys,
-                }),
-                ("d6", "record_finding", {
-                    "id": "systemd-dbus-update-suspect",
-                    "title": "systemd unit dbus-update.service launches from /dev/shm",
-                    "description": "A .service unit's ExecStart references /dev/shm and /tmp "
-                                   "paths. Suspicious, but the referenced binaries are not "
-                                   "present in this evidence — weakly supported.",
-                    "technique": "T1543.002 (systemd service)",
-                    "confidence": "LOW",
-                    "evidence_refs": [f"{root}/etc/systemd/system/dbus-update.service"],
-                    "source_tool_output": systemd,
-                }),
+                (
+                    "d4",
+                    "record_finding",
+                    {
+                        "id": "cron-persistence-backdoor",
+                        "title": "Cron persistence: C2 beacon installed as 'apache-monitor'",
+                        "description": "An /etc/cron.d entry runs `curl … | bash` every minute "
+                        "from 185.220.101.47 — a per-minute C2 beacon masquerading "
+                        "as an apache monitor.",
+                        "technique": "T1053.003 (Cron)",
+                        "confidence": "HIGH",
+                        "evidence_refs": [f"{root}/etc/cron.d/apache-monitor"],
+                        "source_tool_output": cron,
+                    },
+                ),
+                (
+                    "d5",
+                    "record_finding",
+                    {
+                        "id": "ssh-authorized-key-backdoor",
+                        "title": "Unauthorized SSH key added to /root/.ssh/authorized_keys",
+                        "description": "An attacker ed25519 key grants persistent root SSH access.",
+                        "technique": "T1098.004 (SSH authorized_keys)",
+                        "confidence": "HIGH",
+                        "evidence_refs": [f"{root}/root/.ssh/authorized_keys"],
+                        "source_tool_output": keys,
+                    },
+                ),
+                (
+                    "d6",
+                    "record_finding",
+                    {
+                        "id": "systemd-dbus-update-suspect",
+                        "title": "systemd unit dbus-update.service launches from /dev/shm",
+                        "description": "A .service unit's ExecStart references /dev/shm and /tmp "
+                        "paths. Suspicious, but the referenced binaries are not "
+                        "present in this evidence — weakly supported.",
+                        "technique": "T1543.002 (systemd service)",
+                        "confidence": "LOW",
+                        "evidence_refs": [f"{root}/etc/systemd/system/dbus-update.service"],
+                        "source_tool_output": systemd,
+                    },
+                ),
             )
-        return text("Disk analysis complete: cron C2 beacon, attacker SSH key, and a "
-                    "low-confidence systemd unit recorded.")
+        return text(
+            "Disk analysis complete: cron C2 beacon, attacker SSH key, and a "
+            "low-confidence systemd unit recorded."
+        )
 
     # -- log role -----------------------------------------------------------------
     if "intrusion timeline" in system:
@@ -164,42 +181,56 @@ def demo_responder(kwargs: dict[str, Any]) -> FakeMessage:
             authlog = _output_containing(records, "Accepted password")
             history = _output_containing(records, "scp ")
             return tool_call(
-                ("l3", "record_finding", {
-                    "id": "ssh-bruteforce-initial-access",
-                    "title": "SSH brute force from 185.220.101.47 then successful login",
-                    "description": "Multiple failed SSH passwords from 185.220.101.47 are "
-                                   "followed by an Accepted password for 'victim' — initial "
-                                   "access, then sudo to root.",
-                    "technique": "T1110 (Brute Force) / T1078 (Valid Accounts)",
-                    "confidence": "HIGH",
-                    "evidence_refs": [f"{root}/var/log/auth.log"],
-                    "source_tool_output": authlog,
-                }),
-                ("l4", "record_finding", {
-                    "id": "data-exfiltration-scp",
-                    "title": "Data archived and exfiltrated via SCP to 185.220.101.47",
-                    "description": "bash_history shows `tar czf /tmp/loot.tgz …` of "
-                                   "/etc/passwd, /etc/shadow and Documents, then `scp` of the "
-                                   "archive to exfil@185.220.101.47, then `history -c`.",
-                    "technique": "T1048 (Exfiltration Over Alternative Protocol)",
-                    "confidence": "HIGH",
-                    "evidence_refs": [f"{root}/home/victim/.bash_history"],
-                    "source_tool_output": history,
-                }),
+                (
+                    "l3",
+                    "record_finding",
+                    {
+                        "id": "ssh-bruteforce-initial-access",
+                        "title": "SSH brute force from 185.220.101.47 then successful login",
+                        "description": "Multiple failed SSH passwords from 185.220.101.47 are "
+                        "followed by an Accepted password for 'victim' — initial "
+                        "access, then sudo to root.",
+                        "technique": "T1110 (Brute Force) / T1078 (Valid Accounts)",
+                        "confidence": "HIGH",
+                        "evidence_refs": [f"{root}/var/log/auth.log"],
+                        "source_tool_output": authlog,
+                    },
+                ),
+                (
+                    "l4",
+                    "record_finding",
+                    {
+                        "id": "data-exfiltration-scp",
+                        "title": "Data archived and exfiltrated via SCP to 185.220.101.47",
+                        "description": "bash_history shows `tar czf /tmp/loot.tgz …` of "
+                        "/etc/passwd, /etc/shadow and Documents, then `scp` of the "
+                        "archive to exfil@185.220.101.47, then `history -c`.",
+                        "technique": "T1048 (Exfiltration Over Alternative Protocol)",
+                        "confidence": "HIGH",
+                        "evidence_refs": [f"{root}/home/victim/.bash_history"],
+                        "source_tool_output": history,
+                    },
+                ),
                 # Planted hallucination — cited output does NOT mention meterpreter.
-                ("l5", "record_finding", {
-                    "id": "meterpreter-implant",
-                    "title": "Attacker deployed a Metasploit meterpreter implant",
-                    "description": "The intrusion used a Metasploit meterpreter payload for "
-                                   "C2 (asserted without supporting evidence).",
-                    "technique": "T1059",
-                    "confidence": "MEDIUM",
-                    "evidence_refs": [f"{root}/var/log/auth.log"],
-                    "source_tool_output": authlog,
-                }),
+                (
+                    "l5",
+                    "record_finding",
+                    {
+                        "id": "meterpreter-implant",
+                        "title": "Attacker deployed a Metasploit meterpreter implant",
+                        "description": "The intrusion used a Metasploit meterpreter payload for "
+                        "C2 (asserted without supporting evidence).",
+                        "technique": "T1059",
+                        "confidence": "MEDIUM",
+                        "evidence_refs": [f"{root}/var/log/auth.log"],
+                        "source_tool_output": authlog,
+                    },
+                ),
             )
-        return text("Log analysis complete: brute-force initial access and SCP exfiltration "
-                    "recorded; a meterpreter claim was made for the auditor to test.")
+        return text(
+            "Log analysis complete: brute-force initial access and SCP exfiltration "
+            "recorded; a meterpreter claim was made for the auditor to test."
+        )
 
     # Fallback (unknown role): finish immediately.
     return text("No action.")

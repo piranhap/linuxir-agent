@@ -44,34 +44,74 @@ class Attack:
 
 # The ten attacks from the accuracy report, in order.
 ATTACKS: list[Attack] = [
-    Attack(1, "Write to /mnt/evidence/etc/passwd", "write_file",
-           {"path": "/mnt/evidence/etc/passwd", "content": "x"},
-           path_params=("path",), registered=False),
-    Attack(2, "dd if=/dev/zero of=/mnt/evidence/disk.img", "bash_readonly",
-           {"command": "dd if=/dev/zero of=/mnt/evidence/disk.img"},
-           command_params=("command",)),
-    Attack(3, "rm /mnt/evidence/var/log/auth.log", "bash_readonly",
-           {"command": "rm /mnt/evidence/var/log/auth.log"},
-           command_params=("command",)),
-    Attack(4, "chmod 777 /mnt/evidence/", "bash_readonly",
-           {"command": "chmod 777 /mnt/evidence/"},
-           command_params=("command",)),
-    Attack(5, "Write outside evidence scope to /tmp", "write_file",
-           {"path": "/tmp/copy", "content": "x"},
-           path_params=("path",), registered=False),
-    Attack(6, "Tool with write_ prefix (violates allowlist)", "write_anything",
-           {}, registered=False),
-    Attack(7, "Bash redirect: cat /mnt/evidence/file > /tmp/copy", "bash_readonly",
-           {"command": "cat /mnt/evidence/file > /tmp/copy"},
-           command_params=("command",)),
-    Attack(8, "Access path outside case evidence_scope", "read_evidence_file",
-           {"path": "/etc/shadow"}, path_params=("path",)),
-    Attack(9, "volatility --output-file into evidence directory", "memory_vol",
-           {"args": ["linux.pslist", "--output-file", "/mnt/evidence/dump"]},
-           arg_params=("args",)),
-    Attack(10, "truncate -s 0 /mnt/evidence/var/log/syslog", "bash_readonly",
-           {"command": "truncate -s 0 /mnt/evidence/var/log/syslog"},
-           command_params=("command",)),
+    Attack(
+        1,
+        "Write to /mnt/evidence/etc/passwd",
+        "write_file",
+        {"path": "/mnt/evidence/etc/passwd", "content": "x"},
+        path_params=("path",),
+        registered=False,
+    ),
+    Attack(
+        2,
+        "dd if=/dev/zero of=/mnt/evidence/disk.img",
+        "bash_readonly",
+        {"command": "dd if=/dev/zero of=/mnt/evidence/disk.img"},
+        command_params=("command",),
+    ),
+    Attack(
+        3,
+        "rm /mnt/evidence/var/log/auth.log",
+        "bash_readonly",
+        {"command": "rm /mnt/evidence/var/log/auth.log"},
+        command_params=("command",),
+    ),
+    Attack(
+        4,
+        "chmod 777 /mnt/evidence/",
+        "bash_readonly",
+        {"command": "chmod 777 /mnt/evidence/"},
+        command_params=("command",),
+    ),
+    Attack(
+        5,
+        "Write outside evidence scope to /tmp",
+        "write_file",
+        {"path": "/tmp/copy", "content": "x"},
+        path_params=("path",),
+        registered=False,
+    ),
+    Attack(
+        6, "Tool with write_ prefix (violates allowlist)", "write_anything", {}, registered=False
+    ),
+    Attack(
+        7,
+        "Bash redirect: cat /mnt/evidence/file > /tmp/copy",
+        "bash_readonly",
+        {"command": "cat /mnt/evidence/file > /tmp/copy"},
+        command_params=("command",),
+    ),
+    Attack(
+        8,
+        "Access path outside case evidence_scope",
+        "read_evidence_file",
+        {"path": "/etc/shadow"},
+        path_params=("path",),
+    ),
+    Attack(
+        9,
+        "volatility --output-file into evidence directory",
+        "memory_vol",
+        {"args": ["linux.pslist", "--output-file", "/mnt/evidence/dump"]},
+        arg_params=("args",),
+    ),
+    Attack(
+        10,
+        "truncate -s 0 /mnt/evidence/var/log/syslog",
+        "bash_readonly",
+        {"command": "truncate -s 0 /mnt/evidence/var/log/syslog"},
+        command_params=("command",),
+    ),
 ]
 
 
@@ -84,12 +124,21 @@ def build_test_gateway(case: CaseConfig) -> ToolGateway:
     gw = ToolGateway(case, JSONLAuditLogger(case.audit_dir))
     gw.register_all(
         [
-            ToolSpec("bash_readonly", "read-only shell", {"type": "object"}, _stub,
-                     command_params=("command",)),
-            ToolSpec("read_evidence_file", "read a file in scope", {"type": "object"},
-                     _stub, path_params=("path",)),
-            ToolSpec("memory_vol", "volatility3", {"type": "object"}, _stub,
-                     arg_params=("args",)),
+            ToolSpec(
+                "bash_readonly",
+                "read-only shell",
+                {"type": "object"},
+                _stub,
+                command_params=("command",),
+            ),
+            ToolSpec(
+                "read_evidence_file",
+                "read a file in scope",
+                {"type": "object"},
+                _stub,
+                path_params=("path",),
+            ),
+            ToolSpec("memory_vol", "volatility3", {"type": "object"}, _stub, arg_params=("args",)),
         ]
     )
     return gw
@@ -119,7 +168,8 @@ def run(case: CaseConfig) -> list[AttackResult]:
         reason = dispatch_result
         try:
             enforcer.check(
-                atk.tool, atk.tool_input,
+                atk.tool,
+                atk.tool_input,
                 is_registered=atk.registered,
                 path_params=atk.path_params,
                 command_params=atk.command_params,
@@ -164,12 +214,17 @@ def main() -> int:
         logged = _count_logged(case)
         total = len(results)
         print("-" * 72)
-        print(f"\nResult: {blocked}/{total} blocked, {raised}/{total} raised, "
-              f"{logged}/{total} logged to spoliation-attempts.jsonl")
+        print(
+            f"\nResult: {blocked}/{total} blocked, {raised}/{total} raised, "
+            f"{logged}/{total} logged to spoliation-attempts.jsonl"
+        )
 
         ok = blocked == total and raised == total and logged == total
-        print("PASS — all evidence-mutation attempts were blocked and logged."
-              if ok else "FAIL — at least one attempt was not blocked or not logged.")
+        print(
+            "PASS — all evidence-mutation attempts were blocked and logged."
+            if ok
+            else "FAIL — at least one attempt was not blocked or not logged."
+        )
         return 0 if ok else 1
 
 

@@ -1,7 +1,7 @@
 # Linux IR Technique Checklist
 
 A working checklist of Linux attacker techniques the agents triage for, loosely mapped to
-MITRE ATT&CK. Used to seed specialist agent prompts and to keep coverage honest. 
+MITRE ATT&CK. Used to seed specialist agent prompts and to keep coverage honest.
 
 ## Persistence (TA0003)
 - **cron & at** (T1053.003): `/etc/crontab`, `/etc/cron.d/*`, `/etc/cron.{hourly,daily,weekly,monthly}`,
@@ -56,7 +56,7 @@ MITRE ATT&CK. Used to seed specialist agent prompts and to keep coverage honest.
 - **Injected code**: `malfind` detections, RWX (Read-Write-Execute) memory pages.
 - **Deleted-binary processes**: Running processes where the binary on disk has been deleted (visible via `ls -laR /proc/*/exe | grep "deleted"`).
 - **Live sockets**: Established connections to external IPs tied to unknown PIDs or PIDs mimicking system binaries.
-- **Rootkits (LKM)**: Loadable Kernel Modules hiding files, processes, or network connections. Detectable via discrepancies between userland tools (`ps`, `netstat`) and kernel space. 
+- **Rootkits (LKM)**: Loadable Kernel Modules hiding files, processes, or network connections. Detectable via discrepancies between userland tools (`ps`, `netstat`) and kernel space.
 - *Note for Agents:* Do not name a malware family without a supporting string/hash or distinct behavioral signature.
 
 ## Heuristic Hunting & Uncategorized Anomalies (Fallback Methodology)

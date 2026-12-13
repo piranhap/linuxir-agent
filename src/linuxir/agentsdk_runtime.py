@@ -57,8 +57,14 @@ _BUILTIN_DENY = ["Bash", "Read", "Write", "Edit", "Glob", "Grep", "WebFetch", "W
 class SubscriptionRuntime:
     """Orchestrates the specialists/auditor via the Claude Agent SDK (subscription auth)."""
 
-    def __init__(self, case: CaseConfig, *, model: str | None = None, effort: str | None = None,
-                 max_iterations: int = 10):
+    def __init__(
+        self,
+        case: CaseConfig,
+        *,
+        model: str | None = None,
+        effort: str | None = None,
+        max_iterations: int = 10,
+    ):
         case.ensure_workspace()
         self.case = case
         self.model = model
@@ -80,6 +86,7 @@ class SubscriptionRuntime:
         runtime = self
 
         for spec in self.gateway.specs:
+
             @tool(spec.name, spec.description, spec.schema_with_hypothesis)
             async def handler(args: dict, _name: str = spec.name) -> dict:
                 # The single chokepoint: dispatch runs the ConstraintEnforcer first.
@@ -129,9 +136,7 @@ class SubscriptionRuntime:
                 usage = getattr(msg, "usage", None) or usage
                 cost = getattr(msg, "total_cost_usd", None) if cost is None else cost
         if usage is not None:
-            self.audit.log_event(
-                kind="llm_usage", agent=agent_name, usage=usage, cost_usd=cost
-            )
+            self.audit.log_event(kind="llm_usage", agent=agent_name, usage=usage, cost_usd=cost)
         return final
 
     async def _ask_async(self, system: str, user: str, *, retries: int = 3) -> str:
@@ -164,45 +169,76 @@ class SubscriptionRuntime:
 
     async def _run_specialists(self, result: InvestigationResult) -> None:
         roots = ", ".join(str(p) for p in self.case.evidence_scope)
-        self.audit.log_event(kind="investigation_start", case=self.case.case_id,
-                             evidence=roots, runtime="subscription")
+        self.audit.log_event(
+            kind="investigation_start",
+            case=self.case.case_id,
+            evidence=roots,
+            runtime="subscription",
+        )
 
         plan = [
-            (make_disk_agent(),
-             (f"Evidence is mounted at: {roots}. Find all host-based persistence and on-disk "
-             "attacker artifacts, then record findings.")),
-            (make_log_agent(),
-             (f"Evidence is mounted at: {roots}. Reconstruct the intrusion timeline from "
-             "auth.log and the users' .bash_history; correlate source IPs to commands; "
-             "record findings.")),
+            (
+                make_disk_agent(),
+                (
+                    f"Evidence is mounted at: {roots}. Find all host-based persistence and on-disk "
+                    "attacker artifacts, then record findings."
+                ),
+            ),
+            (
+                make_log_agent(),
+                (
+                    f"Evidence is mounted at: {roots}. Reconstruct the intrusion timeline from "
+                    "auth.log and the users' .bash_history; correlate source IPs to commands; "
+                    "record findings."
+                ),
+            ),
         ]
         mem = find_by_ext(self.case.evidence_scope, _MEMORY_EXT)
         if mem:
-            plan.append((make_memory_agent(),
-                         (f"A memory image is available at {mem}. Analyze it for injected "
-                         "code, suspicious processes, and live connections; record findings.")))
+            plan.append(
+                (
+                    make_memory_agent(),
+                    (
+                        f"A memory image is available at {mem}. Analyze it for injected "
+                        "code, suspicious processes, and live connections; record findings."
+                    ),
+                )
+            )
         pcap = find_by_ext(self.case.evidence_scope, _PCAP_EXT)
         from .adapters.discover import discover as _discover
+
         zeek = bool(_discover(self.case.evidence_scope, ("conn.json",)))
         if pcap or zeek:
-            src = ([f"a packet capture at {pcap}"] if pcap else []) + \
-                  (["Zeek JSON logs (conn/http/dns/files)"] if zeek else [])
-            plan.append((make_network_agent(),
-                         (f"Network telemetry is available ({' and '.join(src)}). Identify "
-                         "attacker/external IPs, C2 beaconing, exfiltration, and transferred-"
-                         "file hash IOCs; use the zeek_* tools for the JSON logs "
-                         "(zeek_conn_summary with focus_ip to trace a suspect IP). "
-                         "Record findings.")))
+            src = ([f"a packet capture at {pcap}"] if pcap else []) + (
+                ["Zeek JSON logs (conn/http/dns/files)"] if zeek else []
+            )
+            plan.append(
+                (
+                    make_network_agent(),
+                    (
+                        f"Network telemetry is available ({' and '.join(src)}). Identify "
+                        "attacker/external IPs, C2 beaconing, exfiltration, and transferred-"
+                        "file hash IOCs; use the zeek_* tools for the JSON logs "
+                        "(zeek_conn_summary with focus_ip to trace a suspect IP). "
+                        "Record findings."
+                    ),
+                )
+            )
 
         for agent, task in plan:
             self.audit.log_agent_message(
-                sender="orchestrator", receiver=agent.name,
-                msg_type="task_assignment", payload={"task": task[:200]})
+                sender="orchestrator",
+                receiver=agent.name,
+                msg_type="task_assignment",
+                payload={"task": task[:200]},
+            )
             self.audit.log_event(kind="agent_start", agent=agent.name)
             start = len(self.gateway.context.findings)
             final = await self._run_specialist(
-                agent_name=agent.name, system=agent.system,
-                tool_names=agent.tool_names, task=task,
+                agent_name=agent.name,
+                system=agent.system,
+                tool_names=agent.tool_names,
+                task=task,
             )
             findings = self.gateway.context.findings[start:]
             for f in findings:
@@ -213,8 +249,11 @@ class SubscriptionRuntime:
             )
             self.audit.log_event(kind="agent_done", agent=agent.name, findings=len(findings))
             self.audit.log_agent_message(
-                sender=agent.name, receiver="orchestrator", msg_type="finding_update",
-                payload={"count": len(findings), "ids": [f.id for f in findings]})
+                sender=agent.name,
+                receiver="orchestrator",
+                msg_type="finding_update",
+                payload={"count": len(findings), "ids": [f.id for f in findings]},
+            )
 
         result.all_findings = list(self.gateway.context.findings)
         result.self_corrections = list(self.gateway.context.corrections)
@@ -238,21 +277,32 @@ class SubscriptionRuntime:
 
         # Senior IR-expert review + threat-intel enrichment (parity with the Coordinator).
         self.audit.log_agent_message(
-            sender="orchestrator", receiver="ir_expert", msg_type="task_assignment",
-            payload={"confirmed": len(result.confirmed_findings)})
+            sender="orchestrator",
+            receiver="ir_expert",
+            msg_type="task_assignment",
+            payload={"confirmed": len(result.confirmed_findings)},
+        )
         result.expert = expert_enrich(
-            ask, result.confirmed_findings, audit=self.audit,
-            correlations=result.correlations)
+            ask, result.confirmed_findings, audit=self.audit, correlations=result.correlations
+        )
         (self.case.vault_path / "analysis-polished.md").write_text(
-            result.expert.polished_markdown, encoding="utf-8")
+            result.expert.polished_markdown, encoding="utf-8"
+        )
         self.audit.log_agent_message(
-            sender="ir_expert", receiver="orchestrator", msg_type="intel_match",
-            payload={"iocs": len(result.expert.ioc_matches),
-                     "mitre": result.expert.mitre_techniques})
+            sender="ir_expert",
+            receiver="orchestrator",
+            msg_type="intel_match",
+            payload={
+                "iocs": len(result.expert.ioc_matches),
+                "mitre": result.expert.mitre_techniques,
+            },
+        )
 
         self.audit.log_event(
-            kind="investigation_done", runtime="subscription",
-            total=len(result.all_findings), confirmed=len(result.confirmed_findings),
+            kind="investigation_done",
+            runtime="subscription",
+            total=len(result.all_findings),
+            confirmed=len(result.confirmed_findings),
             correlations=len(result.correlations),
         )
         return result

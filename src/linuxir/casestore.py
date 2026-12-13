@@ -76,7 +76,9 @@ class CaseState(BaseModel):
     context: str = ""
     sources: list[dict]  # [{"path","type","exists"}]
     workspace: str
-    phase: str = "intake"  # intake -> triage -> analysis -> audit -> expert -> persona -> report -> complete
+    phase: str = (
+        "intake"  # intake -> triage -> analysis -> audit -> expert -> persona -> report -> complete
+    )
     iteration: int = 0
     max_iterations: int = 10
     findings_count: int = 0
@@ -89,8 +91,7 @@ class CaseState(BaseModel):
 
 def _case_state_md(state: CaseState) -> str:
     src_lines = "\n".join(
-        f"- `{s['path']}` — **{s['type']}** "
-        f"({'found' if s['exists'] else '⚠️ not found at intake'})"
+        f"- `{s['path']}` — **{s['type']}** ({'found' if s['exists'] else '⚠️ not found at intake'})"
         for s in state.sources
     )
     return (
@@ -131,9 +132,7 @@ class CaseStore:
     def create(self, intake: CaseIntake) -> CaseEntry:
         case_id = f"{_slug(intake.client_name)}-{uuid.uuid4().hex[:6]}"
         workspace = (
-            Path(intake.workspace).resolve()
-            if intake.workspace
-            else self.case_dir / case_id
+            Path(intake.workspace).resolve() if intake.workspace else self.case_dir / case_id
         )
 
         sources = []

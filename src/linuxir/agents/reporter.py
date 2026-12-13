@@ -36,34 +36,97 @@ MANDATORY_IR_QUESTIONS: list[tuple[str, str]] = [
 
 # Category -> (technique-id prefixes, keyword substrings) used to bucket findings.
 _CATEGORIES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
-    "initial_access": (("T1078", "T1110", "T1190", "T1133"),
-                       ("initial access", "brute", "accepted password", "accepted publickey",
-                        "valid account", "ssh login", "first accepted")),
-    "privilege_escalation": (("T1548", "T1068", "T1055"),
-                             ("privilege escalation", "sudo", "setuid", "setgid", "escalat",
-                              "to root", "gtfobins", "hydra")),
-    "persistence": (("T1053", "T1543", "T1098", "T1037", "T1546", "T1574"),
-                    ("persistence", "cron", "systemd", "authorized_keys", "rc.local",
-                     "ld.so.preload", "ld_preload", "init.d", "backdoor")),
-    "exfiltration": (("T1041", "T1048", "T1567", "T1560", "T1052"),
-                     ("exfil", "scp", "rsync", "archive", "tar ", "upload", "encrypt",
-                      "gpg --encrypt", "loot")),
-    "antiforensics": (("T1070", "T1027", "T1551", "T1562"),
-                      ("anti-forensic", "antiforensic", "history -c", "shred", "wipe",
-                       "tamper", "truncat", "cleared", "chattr", "deleted log")),
-    "lateral": (("T1021", "T1080", "T1570"),
-                ("lateral", "pivot", "jump host", "moved to", "ssh to ", "scp to ",
-                 "another host", "internal host")),
-    "credential_access": (("T1552", "T1555", "T1003"),
-                          ("private key", "id_rsa", "ssh key", "credential", "password hash",
-                           "/etc/shadow", "harvest")),
+    "initial_access": (
+        ("T1078", "T1110", "T1190", "T1133"),
+        (
+            "initial access",
+            "brute",
+            "accepted password",
+            "accepted publickey",
+            "valid account",
+            "ssh login",
+            "first accepted",
+        ),
+    ),
+    "privilege_escalation": (
+        ("T1548", "T1068", "T1055"),
+        (
+            "privilege escalation",
+            "sudo",
+            "setuid",
+            "setgid",
+            "escalat",
+            "to root",
+            "gtfobins",
+            "hydra",
+        ),
+    ),
+    "persistence": (
+        ("T1053", "T1543", "T1098", "T1037", "T1546", "T1574"),
+        (
+            "persistence",
+            "cron",
+            "systemd",
+            "authorized_keys",
+            "rc.local",
+            "ld.so.preload",
+            "ld_preload",
+            "init.d",
+            "backdoor",
+        ),
+    ),
+    "exfiltration": (
+        ("T1041", "T1048", "T1567", "T1560", "T1052"),
+        ("exfil", "scp", "rsync", "archive", "tar ", "upload", "encrypt", "gpg --encrypt", "loot"),
+    ),
+    "antiforensics": (
+        ("T1070", "T1027", "T1551", "T1562"),
+        (
+            "anti-forensic",
+            "antiforensic",
+            "history -c",
+            "shred",
+            "wipe",
+            "tamper",
+            "truncat",
+            "cleared",
+            "chattr",
+            "deleted log",
+        ),
+    ),
+    "lateral": (
+        ("T1021", "T1080", "T1570"),
+        (
+            "lateral",
+            "pivot",
+            "jump host",
+            "moved to",
+            "ssh to ",
+            "scp to ",
+            "another host",
+            "internal host",
+        ),
+    ),
+    "credential_access": (
+        ("T1552", "T1555", "T1003"),
+        (
+            "private key",
+            "id_rsa",
+            "ssh key",
+            "credential",
+            "password hash",
+            "/etc/shadow",
+            "harvest",
+        ),
+    ),
     "collection": (("T1560", "T1005", "T1119"), ("collect", "staged", "sensitivedocs")),
 }
 
 _TS = re.compile(
-    r"\b([A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2})\b"     # syslog "Mar 13 08:05:57"
-    r"|#(\d{9,11})\b"                                          # bash-history epoch
-    r"|\b(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2})\b")          # ISO / Zeek
+    r"\b([A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2})\b"  # syslog "Mar 13 08:05:57"
+    r"|#(\d{9,11})\b"  # bash-history epoch
+    r"|\b(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2})\b"
+)  # ISO / Zeek
 
 # Usernames named inside a finding's text/output. Each pattern requires enough left-context
 # that a bare path component (e.g. the evidence-scope dir) cannot masquerade as an account —
@@ -71,7 +134,8 @@ _TS = re.compile(
 # when the SAME user appears across two agents.
 _USER = "([a-z_][a-z0-9._-]{1,31})"
 _ACCOUNT_PATTERNS = [
-    re.compile(p, re.IGNORECASE) for p in (
+    re.compile(p, re.IGNORECASE)
+    for p in (
         rf"(?:invalid user|for user|for invalid user|session opened for user) {_USER}",
         rf"Accepted (?:password|publickey|keyboard-interactive) for {_USER}",
         rf"User '{_USER}'",
@@ -131,7 +195,7 @@ def _usernames(result, findings: list[Finding] | None = None) -> list[str]:
         m = re.search(r"User '([^']+)' links", c)
         if m:
             users.add(m.group(1))
-    for f in (findings or []):
+    for f in findings or []:
         blob = f"{f.title}\n{f.description}\n{f.source_tool_output}"
         for pat in _ACCOUNT_PATTERNS:
             for u in pat.findall(blob):
@@ -169,7 +233,7 @@ def _earliest_timestamp(findings: list[Finding]) -> str | None:
                 dt = datetime.strptime(f"{anchor_year} {syslog}", "%Y %b %d %H:%M:%S")
                 parsed.append((dt, f"{syslog} {anchor_year}"))
             elif syslog:
-                parsed.append((datetime.max, syslog))   # no dated anchor — lowest priority
+                parsed.append((datetime.max, syslog))  # no dated anchor — lowest priority
         except (ValueError, OverflowError, OSError):
             continue
     if not parsed:
@@ -177,8 +241,14 @@ def _earliest_timestamp(findings: list[Finding]) -> str | None:
     return min(parsed, key=lambda p: p[0])[1]
 
 
-def _q(n: int, question: str, answer: str, conf: Confidence | str,
-       findings: list[Finding] | None = None, extra: str = "") -> str:
+def _q(
+    n: int,
+    question: str,
+    answer: str,
+    conf: Confidence | str,
+    findings: list[Finding] | None = None,
+    extra: str = "",
+) -> str:
     body = [f"### {n}. {question}\n", f"**{answer}** _(confidence: {conf})_\n"]
     if findings:
         body.append(_cite(findings) + "\n")
@@ -195,8 +265,10 @@ def build_compromise_answers(result) -> str:
     cats = categorize(confirmed)
     expert = result.expert
     users = _usernames(result, confirmed)
-    out = ["# Compromise — mandatory IR answers\n",
-           f"_Case `{result.case.case_id}` · {len(confirmed)} confirmed findings._\n"]
+    out = [
+        "# Compromise — mandatory IR answers\n",
+        f"_Case `{result.case.case_id}` · {len(confirmed)} confirmed findings._\n",
+    ]
     n = 0
 
     def add(*a, **k):
@@ -206,98 +278,170 @@ def build_compromise_answers(result) -> str:
 
     # 1 compromised
     if confirmed:
-        add(MANDATORY_IR_QUESTIONS[0][1],
+        add(
+            MANDATORY_IR_QUESTIONS[0][1],
             "Yes — the host shows confirmed, evidence-backed indicators of compromise.",
-            _max_conf(confirmed), confirmed)
+            _max_conf(confirmed),
+            confirmed,
+        )
     else:
-        add(MANDATORY_IR_QUESTIONS[0][1],
-            "Inconclusive — no findings survived auditor verification.", Confidence.LOW)
+        add(
+            MANDATORY_IR_QUESTIONS[0][1],
+            "Inconclusive — no findings survived auditor verification.",
+            Confidence.LOW,
+        )
 
     # 2 when
     ts = _earliest_timestamp(confirmed)
-    add(MANDATORY_IR_QUESTIONS[1][1],
-        (f"Earliest observed attacker activity: {ts}." if ts
-         else "No precise timestamp recovered; see [[timeline]] for the reconstructed sequence."),
+    add(
+        MANDATORY_IR_QUESTIONS[1][1],
+        (
+            f"Earliest observed attacker activity: {ts}."
+            if ts
+            else "No precise timestamp recovered; see [[timeline]] for the reconstructed sequence."
+        ),
         Confidence.MEDIUM if ts else Confidence.LOW,
-        extra="See [[timeline]] for the full chronology.")
+        extra="See [[timeline]] for the full chronology.",
+    )
 
     # 3 accounts
-    add(MANDATORY_IR_QUESTIONS[2][1],
-        ("Suspected accounts: " + ", ".join(f"`{u}`" for u in users) + "."
-         if users else "No specific account could be attributed across artifacts."),
+    add(
+        MANDATORY_IR_QUESTIONS[2][1],
+        (
+            "Suspected accounts: " + ", ".join(f"`{u}`" for u in users) + "."
+            if users
+            else "No specific account could be attributed across artifacts."
+        ),
         Confidence.MEDIUM if users else Confidence.LOW,
-        cats["initial_access"] + cats["privilege_escalation"])
+        cats["initial_access"] + cats["privilege_escalation"],
+    )
 
     # 4 how / origin
     ia = cats["initial_access"]
-    add(MANDATORY_IR_QUESTIONS[3][1],
+    add(
+        MANDATORY_IR_QUESTIONS[3][1],
         (ia[0].title + "." if ia else "Initial access vector not definitively established."),
-        _max_conf(ia) if ia else Confidence.LOW, ia)
+        _max_conf(ia) if ia else Confidence.LOW,
+        ia,
+    )
 
     # 5 pivot
     lateral = cats["lateral"]
-    add(MANDATORY_IR_QUESTIONS[4][1],
-        ("Yes — lateral movement / multi-host activity is indicated; investigate the "
-         "connected hosts and accounts below." if lateral or len(users) > 1
-         else "No clear indication that additional devices were involved."),
+    add(
+        MANDATORY_IR_QUESTIONS[4][1],
+        (
+            "Yes — lateral movement / multi-host activity is indicated; investigate the "
+            "connected hosts and accounts below."
+            if lateral or len(users) > 1
+            else "No clear indication that additional devices were involved."
+        ),
         Confidence.MEDIUM if (lateral or len(users) > 1) else Confidence.LOW,
-        lateral)
+        lateral,
+    )
 
     # 6 privesc
     pe = cats["privilege_escalation"]
-    add(MANDATORY_IR_QUESTIONS[5][1],
+    add(
+        MANDATORY_IR_QUESTIONS[5][1],
         ("Yes — " + pe[0].title + "." if pe else "No privilege escalation observed."),
-        _max_conf(pe) if pe else Confidence.LOW, pe)
+        _max_conf(pe) if pe else Confidence.LOW,
+        pe,
+    )
 
     # 7 persistence
     pr = cats["persistence"]
-    add(MANDATORY_IR_QUESTIONS[6][1],
-        ("Yes — persistence was established via: "
-         + "; ".join(sorted({f.title for f in pr})) + "." if pr
-         else "No persistence mechanism confirmed."),
-        _max_conf(pr) if pr else Confidence.LOW, pr)
+    add(
+        MANDATORY_IR_QUESTIONS[6][1],
+        (
+            "Yes — persistence was established via: "
+            + "; ".join(sorted({f.title for f in pr}))
+            + "."
+            if pr
+            else "No persistence mechanism confirmed."
+        ),
+        _max_conf(pr) if pr else Confidence.LOW,
+        pr,
+    )
 
     # 8 actions
     actions = "; ".join(f.title for f in confirmed[:10]) or "No confirmed actions."
-    add(MANDATORY_IR_QUESTIONS[7][1], actions, _max_conf(confirmed) if confirmed else Confidence.LOW,
-        confirmed[:10])
+    add(
+        MANDATORY_IR_QUESTIONS[7][1],
+        actions,
+        _max_conf(confirmed) if confirmed else Confidence.LOW,
+        confirmed[:10],
+    )
 
     # 9 significant behaviors
     af = cats["antiforensics"]
-    add(MANDATORY_IR_QUESTIONS[8][1],
-        ("Yes — anti-forensic / evasion behavior: "
-         + "; ".join(sorted({f.title for f in af})) + "." if af
-         else "No standout anti-forensic behavior beyond the findings above."),
-        _max_conf(af) if af else Confidence.LOW, af)
+    add(
+        MANDATORY_IR_QUESTIONS[8][1],
+        (
+            "Yes — anti-forensic / evasion behavior: "
+            + "; ".join(sorted({f.title for f in af}))
+            + "."
+            if af
+            else "No standout anti-forensic behavior beyond the findings above."
+        ),
+        _max_conf(af) if af else Confidence.LOW,
+        af,
+    )
 
     # 10 exfil
     ex = cats["exfiltration"]
-    add(MANDATORY_IR_QUESTIONS[9][1],
-        ("Yes — data exfiltration is indicated: " + "; ".join(sorted({f.title for f in ex})) + "."
-         if ex else "No data exfiltration confirmed."),
-        _max_conf(ex) if ex else Confidence.LOW, ex)
+    add(
+        MANDATORY_IR_QUESTIONS[9][1],
+        (
+            "Yes — data exfiltration is indicated: "
+            + "; ".join(sorted({f.title for f in ex}))
+            + "."
+            if ex
+            else "No data exfiltration confirmed."
+        ),
+        _max_conf(ex) if ex else Confidence.LOW,
+        ex,
+    )
 
     # 11 malware
-    mal_iocs = [m for m in (expert.ioc_matches if expert else []) if m.kind == "hash"
-                and m.verdict == "malicious"]
-    mw_titles = sorted({f.title for f in confirmed if "malware" in f.title.lower()
-                        or "hydra" in f.title.lower() or "implant" in f.title.lower()})
+    mal_iocs = [
+        m
+        for m in (expert.ioc_matches if expert else [])
+        if m.kind == "hash" and m.verdict == "malicious"
+    ]
+    mw_titles = sorted(
+        {
+            f.title
+            for f in confirmed
+            if "malware" in f.title.lower()
+            or "hydra" in f.title.lower()
+            or "implant" in f.title.lower()
+        }
+    )
     if mal_iocs:
-        ans = "Yes — known-malicious file hashes: " + ", ".join(f"`{m.indicator}`" for m in mal_iocs)
+        ans = "Yes — known-malicious file hashes: " + ", ".join(
+            f"`{m.indicator}`" for m in mal_iocs
+        )
     elif mw_titles:
-        ans = "Attacker tooling observed (no confirmed malware binary by hash): " + "; ".join(mw_titles)
+        ans = "Attacker tooling observed (no confirmed malware binary by hash): " + "; ".join(
+            mw_titles
+        )
     else:
         ans = "No malware binary confirmed by hash; review tooling in the findings."
-    add(MANDATORY_IR_QUESTIONS[10][1], ans,
-        Confidence.MEDIUM if (mal_iocs or mw_titles) else Confidence.LOW)
+    add(
+        MANDATORY_IR_QUESTIONS[10][1],
+        ans,
+        Confidence.MEDIUM if (mal_iocs or mw_titles) else Confidence.LOW,
+    )
 
     # 12 IOC/IOA/TTP
     nioc = len(expert.ioc_matches) if expert else 0
     nmitre = len(expert.mitre_techniques) if expert else 0
-    add(MANDATORY_IR_QUESTIONS[11][1],
+    add(
+        MANDATORY_IR_QUESTIONS[11][1],
         f"{nioc} indicator(s) enriched and {nmitre} ATT&CK technique(s) mapped — see [[ioc-ttp]].",
         Confidence.HIGH if nioc or nmitre else Confidence.LOW,
-        extra="Full indicator and TTP listing in [[ioc-ttp]].")
+        extra="Full indicator and TTP listing in [[ioc-ttp]].",
+    )
 
     return "\n".join(out)
 
@@ -313,8 +457,10 @@ def build_ioc_ttp(result) -> str:
         out.append("| indicator | kind | verdict | sources | detail |")
         out.append("|---|---|---|---|---|")
         for m in matches:
-            out.append(f"| `{m.indicator}` | {m.kind} | {m.verdict} | "
-                       f"{', '.join(m.sources)} | {m.detail} |")
+            out.append(
+                f"| `{m.indicator}` | {m.kind} | {m.verdict} | "
+                f"{', '.join(m.sources)} | {m.detail} |"
+            )
     else:
         out.append("_No indicators extracted from confirmed findings._")
     out.append("\n## Cross-artifact correlations (IOA)\n")
@@ -325,19 +471,19 @@ def build_ioc_ttp(result) -> str:
 
 _REC_BY_CATEGORY = {
     "initial_access": "Rotate credentials and SSH keys for affected accounts; enforce MFA "
-                      "and key-only SSH; review and restrict source IPs allowed to authenticate.",
+    "and key-only SSH; review and restrict source IPs allowed to authenticate.",
     "privilege_escalation": "Audit sudoers and setuid/setgid binaries; remove unauthorized "
-                            "privilege grants; patch the escalation vector.",
+    "privilege grants; patch the escalation vector.",
     "persistence": "Remove the persistence artifacts (cron/systemd/authorized_keys/rc/"
-                   "ld.so.preload); rebuild from known-good if integrity is in doubt.",
+    "ld.so.preload); rebuild from known-good if integrity is in doubt.",
     "exfiltration": "Scope the exfiltrated data, notify per policy/regulation, and block the "
-                    "destination infrastructure; preserve evidence for legal hold.",
+    "destination infrastructure; preserve evidence for legal hold.",
     "antiforensics": "Treat logs as untrustworthy; pull authoritative copies from the SIEM/"
-                     "central log store and reconcile against host artifacts.",
+    "central log store and reconcile against host artifacts.",
     "lateral": "Investigate the connected hosts and accounts; assume the credential set is "
-               "compromised network-wide until proven otherwise.",
+    "compromised network-wide until proven otherwise.",
     "credential_access": "Rotate every credential and key the attacker could have read; "
-                         "invalidate active sessions.",
+    "invalidate active sessions.",
 }
 
 
@@ -352,8 +498,10 @@ def build_recommendations(result) -> str:
         out.append("- No category-specific actions; preserve evidence and continue triage.")
     out.append("\n## Hardening (general)\n")
     out += [
-        ("- Centralize logging off-host (anti-forensics resistance) and monitor for the "
-        "recovered IOCs/TTPs."),
+        (
+            "- Centralize logging off-host (anti-forensics resistance) and monitor for the "
+            "recovered IOCs/TTPs."
+        ),
         "- Baseline cron, systemd units, authorized_keys, and setuid files; alert on drift.",
         "- Restrict outbound egress and inspect for the C2 / exfil destinations in [[ioc-ttp]].",
         "- Re-image hosts where persistence or root-level compromise is confirmed.",

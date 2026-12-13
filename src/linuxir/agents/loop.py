@@ -107,9 +107,7 @@ def run_agent(
             result = gateway.dispatch(
                 block.name, dict(block.input), agent=agent_name, usage=turn_usage
             )
-            tool_results.append(
-                {"type": "tool_result", "tool_use_id": block.id, "content": result}
-            )
+            tool_results.append({"type": "tool_result", "tool_use_id": block.id, "content": result})
         messages.append({"role": "user", "content": tool_results})
 
     findings = gateway.context.findings[start:]

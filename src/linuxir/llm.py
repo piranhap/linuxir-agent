@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 MODEL_REASONING = "claude-opus-4-8"
 MODEL_AUDITOR = "claude-haiku-4-5"
@@ -73,7 +73,9 @@ def get_client() -> LLMClient:
     """
     import anthropic
 
-    return anthropic.Anthropic()
+    # anthropic's overloaded ``messages.create`` is structurally wider than our minimal
+    # SupportsCreate protocol, which type checkers cannot prove; it satisfies it at runtime.
+    return cast(LLMClient, anthropic.Anthropic())
 
 
 # -- offline fake -------------------------------------------------------------------

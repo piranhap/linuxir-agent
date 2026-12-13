@@ -53,7 +53,7 @@ def run_binary(
         }
 
     try:
-        proc = subprocess.run(
+        proc = subprocess.run(  # noqa: S603 — argv list, no shell; gated by ToolGateway
             argv,
             capture_output=True,
             text=True,

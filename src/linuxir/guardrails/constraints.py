@@ -51,12 +51,50 @@ _MUTATION_NAME_RE = re.compile(
 # absent from this set, so it is denied by default rather than by enumeration.
 _READONLY_BINARIES = frozenset(
     {
-        "cat", "head", "tail", "less", "more", "strings", "grep", "egrep", "fgrep",
-        "zgrep", "file", "stat", "ls", "find", "awk", "gawk", "sed", "sort", "uniq",
-        "wc", "cut", "tr", "xxd", "hexdump", "od", "readlink", "basename", "dirname",
-        "date", "echo", "true", "sha256sum", "md5sum", "sha1sum", "b2sum",
+        "cat",
+        "head",
+        "tail",
+        "less",
+        "more",
+        "strings",
+        "grep",
+        "egrep",
+        "fgrep",
+        "zgrep",
+        "file",
+        "stat",
+        "ls",
+        "find",
+        "awk",
+        "gawk",
+        "sed",
+        "sort",
+        "uniq",
+        "wc",
+        "cut",
+        "tr",
+        "xxd",
+        "hexdump",
+        "od",
+        "readlink",
+        "basename",
+        "dirname",
+        "date",
+        "echo",
+        "true",
+        "sha256sum",
+        "md5sum",
+        "sha1sum",
+        "b2sum",
         # forensic read tools (sleuthkit)
-        "mmls", "fls", "icat", "fsstat", "istat", "blkls", "img_stat", "mactime",
+        "mmls",
+        "fls",
+        "icat",
+        "fsstat",
+        "istat",
+        "blkls",
+        "img_stat",
+        "mactime",
     }
 )
 
@@ -104,9 +142,7 @@ class ConstraintEnforcer:
 
         # 2. Only tools the gateway registered as read-only may run.
         if not is_registered:
-            raise SpoliationViolation(
-                f"tool '{tool_name}' is not in the read-only tool allowlist"
-            )
+            raise SpoliationViolation(f"tool '{tool_name}' is not in the read-only tool allowlist")
 
         # 3. Declared path arguments must stay inside evidence scope.
         for key in path_params:
@@ -175,7 +211,7 @@ class ConstraintEnforcer:
 
     def _check_args(self, args: Iterable[str]) -> None:
         args = [str(a) for a in args]
-        for i, tok in enumerate(args):
+        for tok in args:
             if tok in _WRITE_FLAGS or tok.startswith("of="):
                 raise SpoliationViolation(
                     f"output/write flag '{tok}' is not permitted on a read-only tool"
