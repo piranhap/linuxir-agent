@@ -84,3 +84,23 @@ def test_detect_source_type():
     assert detect_source_type(Path("/x/capture.pcap")) == "pcap"
     assert detect_source_type(Path("/x/mem.lime")) == "memory_capture"
     assert detect_source_type(Path("/x/auth.log")) == "log_file"
+
+
+def test_case_new_rejects_workspace_outside_case_dir(client, tmp_path):
+    outside = tmp_path.parent / "elsewhere"
+    for workspace in [str(outside), "../escape", "/etc/linuxir"]:
+        r = client.post(
+            "/case/new",
+            json={"client_name": "Acme", "evidence_paths": [str(EVIDENCE)], "workspace": workspace},
+        )
+        assert r.status_code == 400, (workspace, r.text)
+    assert not outside.exists()
+
+
+def test_case_new_relative_workspace_lands_in_case_dir(client, tmp_path):
+    r = client.post(
+        "/case/new",
+        json={"client_name": "Acme", "evidence_paths": [str(EVIDENCE)], "workspace": "my-case"},
+    )
+    assert r.status_code == 200, r.text
+    assert Path(r.json()["workspace"]) == (tmp_path / "my-case").resolve()

@@ -62,7 +62,7 @@ def test_setuid_flags_setuid_shell(tmp_path) -> None:
     binp.mkdir(parents=True)
     suid = binp / "bash"
     suid.write_text("#!/bin/sh\n")
-    os.chmod(suid, 0o4755)  # noqa: S103 - setuid + rwxr-xr-x is the planted artifact
+    os.chmod(suid, 0o4700)  # setuid, owner-only: the s-bit is what the adapter detects
     # a normal file should not appear
     (tmp_path / "etc").mkdir()
     (tmp_path / "etc" / "hosts").write_text("127.0.0.1 localhost\n")

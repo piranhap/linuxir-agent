@@ -129,11 +129,26 @@ class CaseStore:
         self.case_dir = Path(case_dir or os.getenv("CASE_DIR", "./out")).resolve()
         self._cases: dict[str, CaseEntry] = {}
 
+    def _workspace_for(self, case_id: str, requested: str | None) -> Path:
+        """Resolve a case workspace, confined to ``case_dir``.
+
+        The intake form is unauthenticated, so a client-supplied path must not
+        choose where the server creates directories. A relative path is taken
+        under ``case_dir``; anything that resolves outside it is rejected.
+        """
+        if not requested:
+            return self.case_dir / case_id
+        candidate = Path(requested).expanduser()
+        if not candidate.is_absolute():
+            candidate = self.case_dir / candidate
+        resolved = candidate.resolve()
+        if not resolved.is_relative_to(self.case_dir):
+            raise ValueError(f"workspace must be inside {self.case_dir}")
+        return resolved
+
     def create(self, intake: CaseIntake) -> CaseEntry:
         case_id = f"{_slug(intake.client_name)}-{uuid.uuid4().hex[:6]}"
-        workspace = (
-            Path(intake.workspace).resolve() if intake.workspace else self.case_dir / case_id
-        )
+        workspace = self._workspace_for(case_id, intake.workspace)
 
         sources = []
         scope: list[Path] = []

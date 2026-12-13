@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 from linuxir.adapters import zeek
 
@@ -83,8 +84,9 @@ def test_file_hashes_ioc(tmp_path):
 
 def test_dns_dga_flag(tmp_path):
     out = zeek.dns_summary([_write_zeek(tmp_path)])
-    assert "kq3v9zx1c7mn4b8w.evil.example" in out and "DGA" in out
-    assert "www.google.com" in out
+    domains = set(re.findall(r"[a-z0-9-]+(?:\.[a-z0-9-]+)+", out))
+    assert "kq3v9zx1c7mn4b8w.evil.example" in domains and "DGA" in out
+    assert "www.google.com" in domains
 
 
 def test_no_zeek(tmp_path):

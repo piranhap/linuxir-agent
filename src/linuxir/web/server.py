@@ -70,7 +70,10 @@ def create_app() -> FastAPI:
 
     @app.post("/case/new")
     def case_new(intake: CaseIntake):
-        entry = store.create(intake)
+        try:
+            entry = store.create(intake)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         s = entry.state
         return {
             "case_id": s.case_id,

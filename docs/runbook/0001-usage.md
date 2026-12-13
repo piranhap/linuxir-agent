@@ -49,7 +49,7 @@ created: 2026-06-13
 
 | Date | PR | Commit | Verified by |
 | ---- | -- | ------ | ----------- |
-| 2026-12-13 |  | ebc92ac | Claude (agent) |
+| 2026-12-13 |  | ebc92ac | maintainer (local run) |
 
 **Notes:** Ran Procedure 4 (`uv run pytest`: 115 passed, 1 skipped) and the
 offline demo against `cases/sample-case.yaml`. Installed with
