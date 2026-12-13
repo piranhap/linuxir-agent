@@ -1,214 +1,323 @@
 # LinuxIR Agent
 
-A multi-agent Linux DFIR (digital forensics & incident response) triage system for the
-SANS **"FIND EVIL!"** challenge. An analyst opens a browser, gives plain-language case
-context and evidence paths, and watches specialized agents investigate a mounted evidence
-tree in parallel — finding persistence, reconstructing the intrusion timeline, analyzing
-memory and network captures (when the tools are present), enriching indicators with threat
-intel, and answering the 12 mandatory IR questions — producing a cross-referenced report in
-an Obsidian vault with honest, audited confidence levels.
+Multi-agent Linux DFIR triage that cannot modify the evidence it examines.
 
-Its defining property is that **evidence-integrity guardrails are architectural, not
-prompt-based**. A Python `ConstraintEnforcer` vets every tool call *before any subprocess
-or filesystem write runs*. The model never gets the chance to spoliate evidence — the
-restriction is code at the dispatch layer, not an instruction the model could ignore,
-jailbreak, or hallucinate past. See [`docs/architecture.svg`](docs/architecture.svg) for the
-component diagram with trust-zone labels.
+[![CI](https://github.com/piranhap/linuxir-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/piranhap/linuxir-agent/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/piranhap/linuxir-agent/actions/workflows/codeql.yml/badge.svg)](https://github.com/piranhap/linuxir-agent/actions/workflows/codeql.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Python 3.12 | 3.13](https://img.shields.io/badge/python-3.12%20%7C%203.13-blue.svg)](pyproject.toml)
+[![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
+[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
+[![ty](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ty/main/assets/badge/v0.json)](https://github.com/astral-sh/ty)
+[![docs: docz](https://img.shields.io/badge/docs-docz-informational.svg)](docs/index.md)
 
+`linuxir` is a Python library and CLI for read-only Linux incident-response triage. You
+point it at a mounted evidence tree (disk image contents, logs, memory images, packet
+captures). Specialist agents then investigate in parallel: they find persistence, rebuild
+the intrusion timeline, analyze memory and network captures when the tools are installed,
+enrich indicators with threat intel, and answer twelve standard IR questions. The result is
+a cross-linked Markdown report in an Obsidian-style vault, plus a JSONL audit trail.
+
+It is built for incident responders and DFIR analysts who want LLM-assisted triage they
+can defend: every claim cites tool output, and the evidence is provably untouched.
+
+**Key guarantees**
+
+- **Read-only by construction.** Every tool call the model makes goes through one
+  dispatch function, `ToolGateway.dispatch()`. A Python `ConstraintEnforcer` checks each
+  call *before* any subprocess or filesystem write runs. The guarantee is code at the
+  dispatch layer, not a prompt instruction the model could ignore.
+- **Evidence-cited findings with an auditor pass.** Each finding must quote the verbatim
+  tool output it rests on. A separate auditor agent judges every finding against that
+  output and drops anything the output does not support.
+- **Audit trail.** Every tool call, allowed or blocked, is logged with the hypothesis that
+  prompted it and its outcome. Blocked mutation attempts get a log of their own.
+
+![Architecture](docs/architecture.svg)
+
+```text
+ Coordinator ─▶ disk / log / memory / network specialists   (parallel, each with its own gateway)
+      │ iterate (--max-iterations)        │ every tool_use
+      │                                   ▼
+      │                      ToolGateway.dispatch()   ◀── the one chokepoint
+      │                                   │
+      │       ConstraintEnforcer → AuditLogger → adapter (real binary or fallback)
+      ▼                                   ▼
+ auditor (verify vs cited output) ─▶ IR expert (intel + MITRE + re-analysis) ─▶
+ persona builder ─▶ reporter (12 IR answers) ─▶ Obsidian vault + JSONL audit
 ```
- web GUI ─▶ Coordinator ─▶ disk / log / memory / network specialists   (parallel, own gateway)
-                  │ iterate (--max-iterations)   │ every tool_use
-                  │                               ▼
-                  │                    ToolGateway.dispatch()   ◀── the one chokepoint
-                  │                               │
-                  │            ConstraintEnforcer → AuditLogger → adapter (real binary / fallback)
-                  ▼                               ▼
-   auditor (verify vs cited output) ─▶ IR expert (intel + MITRE + re-analysis) ─▶
-   persona builder ─▶ reporter (12 IR answers) ─▶ Obsidian vault + JSONL audit
+
+## Contents
+
+- [Installation](#installation)
+- [Authentication](#authentication)
+- [Usage](#usage)
+- [Optional and advanced](#optional-and-advanced)
+- [How it works](#how-it-works)
+- [Development](#development)
+- [Security, contributing, license](#security-contributing-license)
+
+## Installation
+
+### Prerequisites
+
+- **Python 3.12 or newer** (3.12 and 3.13 are tested).
+- **[uv](https://docs.astral.sh/uv/)**: `curl -LsSf https://astral.sh/uv/install.sh | sh`
+- **[just](https://github.com/casey/just)** (optional; wraps the common commands).
+- **For live runs:** a Claude Pro/Max subscription with the Claude Code CLI, or an
+  Anthropic API key. See [Authentication](#authentication). The offline demo needs neither.
+- **Optional forensic tools.** Adapters fall back gracefully when a binary is absent: the
+  tool returns a structured "unavailable" result and the analysis is reported incomplete,
+  never fabricated. Install what you need:
+  `tshark` (packet captures), `volatility3` (memory images), `sleuthkit`,
+  `last`/`lastb`/`utmpdump`, `geoiplookup`. Zeek logs found in the evidence scope are
+  parsed directly.
+
+`linuxir` is not published to PyPI. Install it from source or from git.
+
+### From source
+
+```bash
+git clone https://github.com/piranhap/linuxir-agent.git
+cd linuxir-agent
+just setup                     # or: uv sync --extra web
+uv run linuxir --help
 ```
 
-## What it does (capabilities)
+### As a tool
 
-- **Web intake GUI** — browser form → case-state note in an Obsidian vault (`linuxir serve`).
-- **Read-only tool surface** — persistence (cron/systemd/ssh-keys/setuid/rc/ld.so.preload/
-  passwd/bash-history/wtmp), logs (auth/lastb/syslog/timeline/gaps), memory (volatility3 +
-  kernel-banner), network (pcap summary/beaconing/dns/http/exfil/creds/tor), threat-intel.
-- **Deterministic self-correction** — failed/empty/unavailable tool results yield a logged
-  recovery hint fed back to the model (vol3 retry · empty-result pivot · contradiction
-  reconciliation).
-- **Orchestrator** — parallel specialists (each in its own gateway), inter-agent messages
-  logged to `agent-messages.jsonl`, `--max-iterations` with graceful partial reports.
-- **Auditor** — drops findings unsupported by their cited tool output (anti-hallucination).
-- **IR expert** — local-first threat-intel enrichment + MITRE mapping; can request one
-  bounded re-analysis (closing the self-learning loop).
-- **Reporter** — the 12 mandatory IR answers (each evidence-cited), plus attacker profile,
-  timeline, IOC/TTP, and recommendations.
+```bash
+uv tool install "linuxir[web] @ git+https://github.com/piranhap/linuxir-agent"
+linuxir --help
+```
 
-## Why a hand-rolled tool loop
+Drop `[web]` if you do not need the web GUI.
 
-The agents use the Anthropic SDK with an explicit `create → tool_use → dispatch →
-tool_result` loop (`linuxir/agents/loop.py`) rather than a higher-level tool runner.
-That is deliberate: it forces **every** tool call through `ToolGateway.dispatch`
-(`linuxir/gateway.py`), where `ConstraintEnforcer.check` (`linuxir/guardrails/constraints.py`)
-runs first. There is no code path from a model tool request to a subprocess that bypasses it.
+### Web GUI
 
-The enforcer blocks a call when any of these hold:
-1. the tool **name** denotes mutation (`write_`, `delete_`, `rm_`, `chmod_`, `truncate_`, …);
+The web GUI is a FastAPI intake form. It records a case (client, context, evidence paths)
+and writes a `case-state.md` note into the vault: through the Obsidian Local REST API when
+`OBSIDIAN_HOST`/`OBSIDIAN_API_KEY` are set, otherwise to a local file. It does not run the
+analysis yet; run that with `linuxir analyze`.
+
+```bash
+just serve                                  # http://127.0.0.1:8080
+uv run linuxir serve --host 127.0.0.1 --port 8080
+```
+
+The bind address also comes from `LINUXIR_WEB_HOST` / `LINUXIR_WEB_PORT`. The server reads
+a `.env` file from the working directory without overriding variables already set.
+Endpoints: `GET /`, `POST /case/new`, `GET /case/{id}/status`, `GET /cases`, `GET /healthz`.
+
+> [!WARNING]
+> The web GUI has **no authentication**, and it accepts arbitrary filesystem paths as
+> evidence. Keep it on `127.0.0.1`. To reach it remotely, use an SSH tunnel or put it
+> behind an authenticating reverse proxy. Never bind it to a public interface.
+
+## Authentication
+
+`linuxir analyze` reaches the model in one of three ways:
+
+| Mode | Flag | Billing | Needs |
+| --- | --- | --- | --- |
+| Subscription (default) | `--auth subscription` | Your Claude Pro/Max plan limits | `claude` CLI and `CLAUDE_CODE_OAUTH_TOKEN` |
+| Billed API | `--auth api` | Per token | `ANTHROPIC_API_KEY` |
+| Offline demo | `--offline` | None; no network | Nothing |
+
+**Subscription.** The subscription runtime uses the Claude Agent SDK, which shells out to
+the Claude Code CLI. The forensic tools run as an in-process MCP server. Claude Code's
+built-in Bash/Read/Write/Edit tools are disabled, and the `ConstraintEnforcer` still gates
+every call. Mint a long-lived token on any machine with a browser, then export it on the
+analysis host:
+
+```bash
+npm install -g @anthropic-ai/claude-code    # Node 18+
+claude setup-token                          # prints a token
+export CLAUDE_CODE_OAUTH_TOKEN="<your token>"
+```
+
+> [!IMPORTANT]
+> `ANTHROPIC_API_KEY` takes precedence over the OAuth token and is billed per token. With
+> `--auth subscription` the CLI removes it from its own process environment, but keep it
+> out of your shell when you mean to use the subscription. Subscription credentials are
+> for personal use; do not run a multi-user service on them.
+
+**Billed API.**
+
+```bash
+export ANTHROPIC_API_KEY="<your Anthropic API key>"
+uv run linuxir analyze --case cases/my-case.yaml --auth api
+```
+
+## Usage
+
+### 1. Write a case file
+
+```yaml
+case_id: incident-042
+evidence_scope:              # read-only roots; relative paths resolve from this file
+  - ../evidence/compromised-server
+workspace: ../out/incident-042   # writable: vault, audit, Corrections
+```
+
+Memory images (`*.lime`, `*.raw`, ...) found under the evidence scope switch on the memory
+agent. Packet captures (`*.pcap`, ...) or Zeek logs switch on the network agent. Mount evidence read-only as well.
+
+### 2. Run the analysis
+
+```bash
+uv run linuxir analyze --case cases/my-case.yaml                    # subscription (default)
+uv run linuxir analyze --case cases/my-case.yaml --model opus --effort high
+uv run linuxir analyze --case cases/my-case.yaml --auth api --max-iterations 5
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--case PATH` | Case YAML file (required). |
+| `--auth {subscription,api}` | Model transport. Default `subscription`. |
+| `--offline` | Scripted demo client; no API calls, no key, no network. |
+| `--max-iterations N` | Cap orchestration iterations (default `$MAX_ITERATIONS` or 10). Past the cap the run ends with a partial report instead of looping. |
+| `--model NAME` | Model override, e.g. `opus`, `sonnet`. |
+| `--effort {low,medium,high,xhigh,max}` | Reasoning effort (subscription runtime only). |
+
+### 3. Read the output
+
+```text
+<workspace>/
+├── vault/
+│   ├── report.md                    # executive report (cross-linked)
+│   ├── analysis-<agent>.md          # per-specialist findings
+│   ├── Persona/                     # attacker-profile, timeline, narrative
+│   └── Report/                      # compromise-answers (12 IR questions), ioc-ttp, recommendations
+├── audit/
+│   ├── tool-calls.jsonl             # every tool call, allowed or blocked, with hypothesis + outcome
+│   ├── spoliation-attempts.jsonl    # blocked evidence-mutation attempts
+│   └── agent-messages.jsonl         # inter-agent messages
+└── Corrections/self-learning-log.md # distilled self-corrections (dropped findings, etc.)
+```
+
+### 4. Ask follow-up questions
+
+After a live run (not `--offline`), the CLI opens an interactive QA session grounded in
+the final `report.md`. It answers only from the report and the evidence the report cites.
+Type `exit` or `quit` to leave.
+
+The full operator guide, covering install, auth, runs, testing, and troubleshooting, is
+[RB-0001](docs/runbook/0001-usage.md).
+
+## Optional and advanced
+
+### Offline demo
+
+The demo runs the full pipeline against the bundled synthetic evidence tree with a
+scripted model. It needs no network and no credentials:
+
+```bash
+just demo        # = uv run linuxir analyze --case cases/sample-case.yaml --offline
+```
+
+The demo deliberately plants an unsupported "meterpreter" claim. Its absence from the
+report shows the auditor dropping it.
+
+### Threat-intel network lookups (opt-in)
+
+Enrichment is local-first and makes **no network calls by default**. IPs are classified
+(RFC1918 vs routable) and checked against bundled Tor-exit and known-bad lists. Hashes are
+checked against a local baseline, and domains against a DGA heuristic. Sending an
+indicator to a third party discloses it, so external lookups need an explicit opt-in:
+
+```bash
+export LINUXIR_ALLOW_INTEL_NETWORK=1
+export ABUSEIPDB_API_KEY="<your AbuseIPDB key>"   # IP reputation; hash lookups use MalwareBazaar (no key)
+```
+
+Extend the local baselines from `knowledge/`.
+
+### Logging verbosity
+
+The library logs through Python's `logging`, and the CLI configures it. Diagnostics go to
+stderr at WARNING by default. Use `-v` for INFO, `-vv` for DEBUG, or set `--log-level LEVEL`,
+which overrides `-v`. The flags work before or after the subcommand
+(`linuxir -v analyze ...` or `linuxir analyze ... -vv`). Product output, such as findings
+and paths, always prints to stdout.
+
+### Other environment variables
+
+| Variable | Effect |
+| --- | --- |
+| `MAX_ITERATIONS` | Default for `--max-iterations` (10). |
+| `MAX_AGENT_CONCURRENCY` | Cap on parallel specialists. |
+| `CASE_DIR` | Where web-GUI cases are stored (default `./out`). |
+| `OBSIDIAN_HOST`, `OBSIDIAN_API_KEY` | Obsidian Local REST API for vault writes (default `http://localhost:27123`; local files otherwise). |
+
+### Real-evidence results
+
+The project measures itself and records the results as docz investigations:
+
+- [INV-0001](docs/investigation/0001-accuracy-report.md): the spoliation guarantee and
+  auditor backstop are machine-verified and held on two real-evidence runs with zero
+  mutations. Recall and false-positive rates are not quantified.
+- [INV-0002](docs/investigation/0002-for577-ground-truth.md): the FOR577 run against
+  the dataset owner's ground truth. The Day-2 data-theft chain was reconstructed
+  correctly. The Day-1 web compromise, primary C2, privilege-escalation mechanism, and
+  beaconing were missed, and one auditor-confirmed false positive was found.
+- [DESIGN-0002](docs/design/0002-evidence-dataset.md): the datasets these runs used.
+
+## How it works
+
+The agents use an explicit `create → tool_use → dispatch → tool_result` loop
+(`src/linuxir/agents/loop.py`) instead of a higher-level tool runner. That loop sends
+**every** tool call through `ToolGateway.dispatch` (`src/linuxir/gateway.py`), and
+`ConstraintEnforcer.check` (`src/linuxir/guardrails/constraints.py`) runs first. The
+subscription runtime (`src/linuxir/agentsdk_runtime.py`) wraps the same gateway as
+in-process MCP tools. The enforcer blocks a call when any of these hold:
+
+1. the tool **name** denotes mutation (`write_`, `delete_`, `rm_`, `chmod_`, `truncate_`, ...);
 2. the tool is **not in the read-only registry**;
-3. a path argument resolves (via `realpath`, so `..` is neutralized) **outside evidence scope**;
-4. the `bash_readonly` escape hatch uses a non-allowlisted binary, a redirect (`>`/`>>`),
-   an in-place edit, or a destructive flag;
+3. a path argument resolves (via `realpath`, so `..` is neutralized) **outside the evidence scope**;
+4. the `bash_readonly` escape hatch uses a non-allowlisted binary, a redirect, an in-place
+   edit, or a destructive flag;
 5. an **output flag** (`--output-file`, `-o`, `of=`) appears on a read-only tool.
 
-## Proof: the spoliation test (the headline claim)
-
-Reproduces the report's ten write/delete/modify attempts and asserts **10/10 blocked,
-10/10 raised as exceptions, 10/10 logged** to `audit/spoliation-attempts.jsonl`:
+The spoliation harness makes ten write/delete/modify attempts. It asserts that all ten
+are blocked, raised as exceptions, and logged:
 
 ```bash
 uv run python -m linuxir.guardrails.spoliation_test
-uv run pytest tests/test_spoliation.py -q
+uv run pytest tests/integration/test_spoliation.py -q
 ```
 
-## Setup
+The rest of the pipeline also keeps findings honest:
+
+- **Hypothesis before execution.** Each tool call carries a required `hypothesis`, recorded
+  before the tool runs and compared with its `outcome`.
+- **Deterministic self-correction.** A failed, empty, or unavailable result produces a
+  logged recovery hint for the model: a volatility3 retry, an empty-result pivot, or
+  contradiction reconciliation.
+- **Auditor.** The auditor drops unsupported findings. LOW-confidence or elevated-risk
+  findings are flagged `requires_human_review`. The report lists what was dropped and why.
+- **IR expert.** It does threat-intel enrichment and MITRE ATT&CK mapping, and can request
+  one bounded re-analysis.
+
+## Development
 
 ```bash
-uv sync --extra dev --extra web   # core + pytest + FastAPI/uvicorn (the web GUI)
+just setup           # uv sync (all extras + dev group) and install pre-commit hooks
+just check           # format check, lint, typecheck, all test tiers
+just release-check   # check + pip-audit, build, twine check, SBOM, docz validate --strict
+just secrets         # gitleaks scan (needs gitleaks on PATH)
 ```
 
-Optional forensic binaries (the system runs without them — adapters fall back gracefully):
-`volatility3` (`pip install volatility3`), `tshark`, `sleuthkit`, `last`/`lastb`/`utmpdump`,
-`geoiplookup`.
+Tests live in `tests/{unit,integration,e2e,smoke}/` with pytest markers of the same names.
+Run one tier with `just test-unit`, `just test-integration`, `just test-e2e`, or
+`just test-smoke`. `just --list` shows every recipe. [AGENTS.md](AGENTS.md) has the
+layout, conventions, and guardrail rules. [CONTRIBUTING.md](CONTRIBUTING.md) has the
+contribution workflow. Design records live under [`docs/`](docs/index.md).
 
-## Web GUI
+## Security, contributing, license
 
-```bash
-uv run linuxir serve              # http://127.0.0.1:8080
-```
-
-Open the page, enter client/context + evidence paths, submit → a `case-state.md` note lands
-in the Obsidian vault (via the Local REST API if configured, else a local-file fallback).
-Endpoints: `GET /`, `POST /case/new`, `GET /case/{id}/status`, `GET /cases`, `GET /healthz`.
-
-## Run
-
-Three auth modes, selected with `--auth` / `--offline`:
-
-| Mode | Flag | Cost | Needs |
-|---|---|---|---|
-| **Subscription** (default) | `--auth subscription` | **$0 per-token** (uses your Claude Pro/Max plan limits) | `claude` CLI + `CLAUDE_CODE_OAUTH_TOKEN` |
-| Offline demo | `--offline` | $0, no network | nothing |
-| Billed API | `--auth api` | paid per token | `ANTHROPIC_API_KEY` |
-
-**Offline demo** — full pipeline, scripted client against the bundled evidence fixture
-(great for proving the flow with zero setup):
-
-```bash
-uv run linuxir analyze --case cases/sample-case.yaml --offline
-```
-
-**Subscription ($0) — the hackathon path.** Runs on the **Claude Agent SDK** authenticated
-by your Pro/Max subscription, so there is **no API key and no per-token billing** (just your
-plan's usage limits). The forensic tools run as an in-process MCP server, built-in
-Bash/Read/Write/Edit are disabled, and the `ConstraintEnforcer` still gates every call.
-
-```bash
-uv run linuxir analyze --case cases/sample-case.yaml                 # --auth subscription is the default
-uv run linuxir analyze --case cases/sample-case.yaml --model opus --effort high
-```
-
-**Billed API** — raw Messages API with a hand-rolled gated loop:
-
-```bash
-export ANTHROPIC_API_KEY=sk-ant-...
-uv run linuxir analyze --case cases/sample-case.yaml --auth api
-```
-
-### Setting up the $0 subscription path on a VM (e.g. the SANS DFIR VM in GNOME Boxes)
-
-The Python Agent SDK shells out to the **Claude Code CLI**, so the VM needs it plus a
-subscription OAuth token. Browser login can't happen on a headless VM, so mint the token on
-your normal machine and copy it over:
-
-```bash
-# 1. On a machine WITH a browser (your laptop), logged into Claude Pro/Max:
-npm install -g @anthropic-ai/claude-code // you can also use the curl command on claude's site
-claude setup-token          # opens a browser → prints sk-ant-oat01-...  (valid ~1 year)
-
-# 2. On the SANS VM:
-npm install -g @anthropic-ai/claude-code          # needs Node 18+
-export CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-...    # the token from step 1
-unset ANTHROPIC_API_KEY                            # IMPORTANT: it silently overrides the token <- important if you DO NOT want to get charged for API costs.
-uv sync --extra dev                                # or: pip install -e .
-uv run linuxir analyze --case cases/sample-case.yaml
-```
-
-Notes:
-- `ANTHROPIC_API_KEY` takes precedence over the OAuth token and would bill you — the CLI
-  unsets it for you when `--auth subscription`, but keep it out of your shell to be safe.
-- Subscription auth is licensed for **personal use** — run it yourself for the competition;
-  don't ship it as a multi-user service on subscription credentials.
-- Point `evidence_scope` in the case file at the mounted evidence (read-only).
-
-Output lands in the case `workspace`:
-- `vault/report.md` + `vault/analysis-<agent>.md` — Obsidian-style notes (cross-linked).
-- `audit/tool-calls.jsonl` — every tool call (allowed/blocked), with its `hypothesis` and
-  `outcome`, plus findings and phase events.
-- `audit/spoliation-attempts.jsonl` — blocked evidence-mutation attempts.
-- `Corrections/self-learning-log.md` — distilled self-corrections (dropped findings, etc.).
-
-## A case file
-
-```yaml
-case_id: demo-001
-evidence_scope:          # READ-ONLY roots; paths resolve relative to this file
-  - ../tests/fixtures/evidence
-workspace: ../out/demo-001   # writable: vault, audit, Corrections
-```
-
-Memory images (`*.lime`/`*.raw`/…) and pcaps (`*.pcap`/…) found inside the evidence scope
-automatically activate the memory and network agents.
-
-## How findings stay honest
-
-- **Hypothesis before execution:** every tool call carries a required `hypothesis` field —
-  what the agent expects to find — recorded to the audit log *before* the tool runs and
-  compared against the `outcome`, so surprises surface instead of being rationalized.
-- Each finding **must cite the verbatim tool output** it rests on (`source_tool_output`).
-- A separate **auditor pass (Haiku)** judges every finding against that cited output, not
-  against the agent's prose, and **drops** anything it can't substantiate — caught before
-  the final report. (The demo plants a "meterpreter" claim with no supporting evidence to
-  show this working.)
-- LOW-confidence or elevated-risk findings are flagged `requires_human_review`.
-- The report includes a transparency section listing what the auditor dropped and why.
-
-## Layout
-
-```
-src/linuxir/                  product core (ADR-0001; entry: linuxir.cli:main)
-  guardrails/constraints.py   ConstraintEnforcer + SpoliationViolation  (the safety core)
-  guardrails/spoliation_test.py   10-attack harness
-  gateway.py                  ToolGateway.dispatch — the chokepoint (+ self-correction)
-  selfcorrect.py              deterministic recovery hints (vol3 / empty-pivot / reconcile)
-  adapters/                   base.run_binary + disk / logs / memory / network / intel / geoip
-  tools.py                    read-only tool schemas → gateway handlers
-  agents/                     loop, base, coordinator, auditor, linux_ir_expert,
-                              persona_builder, reporter, {disk,log,memory,network}_agent
-  agentsdk_runtime.py         $0 subscription runtime (Claude Agent SDK + in-process MCP)
-  web/                        FastAPI intake GUI (server.py + static/index.html)
-  obsidian.py casestore.py    vault writer (REST + local fallback) + case intake/state
-  findings.py audit.py report.py corrections.py config.py llm.py demo.py cli.py
-knowledge/                    linux-techniques · mitre-attack · known-hashes · threat-intel-sources
-cases/sample-case.yaml
-docs/                         architecture.svg · accuracy-report.md · evidence-dataset.md
-tests/                        spoliation · adapters · pipeline · subscription · web · persistence ·
-                              logs/memory · network · self-correction · hypothesis · orchestrator ·
-                              intel · expert · reporter  =  113 tests
-```
-
-See [`docs/accuracy-report.md`](docs/accuracy-report.md) (spoliation + two real-evidence runs) and
-[`docs/evidence-dataset.md`](docs/evidence-dataset.md) (what was tested against).
-
-The same gateway, enforcer, tools, prompts, auditor, correlation, and reports are shared by
-both transports — only how the model is reached differs (raw Messages API loop vs the Agent
-SDK driving in-process MCP tools).
+- **Security:** report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+  Do not open a public issue for a guardrail bypass.
+- **Contributing:** see [CONTRIBUTING.md](CONTRIBUTING.md). Participation is governed by the
+  [Code of Conduct](CODE_OF_CONDUCT.md).
+- **License:** [MIT](LICENSE).
