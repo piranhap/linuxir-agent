@@ -145,7 +145,9 @@ class CaseStore:
         base = str(root)
         # Lexical check first, before the path touches the filesystem.
         normalized = os.path.normpath(os.path.join(base, os.path.expanduser(requested)))
-        if normalized != base and not normalized.startswith(base + os.sep):
+        if normalized == base:
+            return root
+        if not normalized.startswith(base + os.sep):
             raise IntakeRejected(f"{what} must be inside {root}")
         # Then follow symlinks, so a link under root cannot point out of it.
         resolved = Path(normalized).resolve()
