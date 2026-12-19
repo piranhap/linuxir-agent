@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from typing import Any
 
 from ..adapters import intel
 from ..audit import JSONLAuditLogger
@@ -106,7 +107,11 @@ no bullet list, just the narrative paragraph(s).
 
 
 def _narrate(
-    ask: Ask, findings: list[Finding], matches: list[intel.IntelResult], mitre: list[str]
+    ask: Ask,
+    findings: list[Finding],
+    matches: list[intel.IntelResult],
+    mitre: list[str],
+    transfers: list[Any] | None = None,
 ) -> str:
     if not findings:
         return "No confirmed findings; insufficient evidence for an intrusion narrative."
@@ -116,8 +121,16 @@ def _narrate(
     il = "\n".join(f"- {m.render()}" for m in matches) or "- (no indicators enriched)"
     prompt = (
         f"CONFIRMED FINDINGS:\n{fl}\n\nTHREAT-INTEL:\n{il}\n\n"
-        f"MITRE ATT&CK: {', '.join(mitre) or '—'}\n\nWrite the narrative."
+        f"MITRE ATT&CK: {', '.join(mitre) or '—'}\n\n"
     )
+    if transfers is not None:
+        # The audited assessment is authoritative for data movement; finding titles are not.
+        tl = "\n".join(f"- {a.summary}" for a in transfers) or "- (no transfer observed)"
+        prompt += (
+            f"AUDITED TRANSFER ASSESSMENT (authoritative; do not claim exfiltration beyond "
+            f"it):\n{tl}\n\n"
+        )
+    prompt += "Write the narrative."
     try:
         text = ask(_EXPERT_SYSTEM, prompt).strip()
         return text or "(no narrative produced)"
@@ -131,8 +144,13 @@ def _polished_md(
     matches: list[intel.IntelResult],
     mitre: list[str],
     reanalysis_reason: str | None,
+    transfers: list[Any] | None = None,
 ) -> str:
     lines = ["# Polished analysis (Linux IR Expert)\n", "## Executive narrative\n", narrative, ""]
+    if transfers is not None:
+        lines.append("## Transfer assessment (audited)\n")
+        lines += [f"- {a.summary}" for a in transfers] or ["- No transfer observed."]
+        lines.append("")
     lines.append("## MITRE ATT&CK coverage\n")
     lines += [f"- {m}" for m in mitre] or ["- (none mapped)"]
     lines.append("\n## Threat-intel enrichment\n")
@@ -163,6 +181,7 @@ def enrich(
     audit: JSONLAuditLogger,
     correlations: list[str] | None = None,
     reanalysis_allowed: bool = True,
+    transfers: list[Any] | None = None,
 ) -> ExpertResult:
     """Senior review + intel enrichment over the confirmed findings."""
     correlations = correlations or []
@@ -185,7 +204,7 @@ def enrich(
         )
 
     mitre = mitre_summary(findings)
-    narrative = _narrate(ask, findings, matches, mitre)
+    narrative = _narrate(ask, findings, matches, mitre, transfers)
 
     # Re-analysis decision: findings span multiple agents but nothing correlated them —
     # the cross-artifact link was missed (corroborate on users/paths/keys, not just IPs).
@@ -199,7 +218,7 @@ def enrich(
             "indicators — usernames, file paths, SSH keys — not only IP addresses."
         )
 
-    md = _polished_md(narrative, findings, matches, mitre, reason)
+    md = _polished_md(narrative, findings, matches, mitre, reason, transfers)
     return ExpertResult(
         polished_markdown=md,
         ioc_matches=matches,

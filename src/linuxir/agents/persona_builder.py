@@ -13,7 +13,7 @@ import datetime as _dt
 import re
 
 from ..findings import Finding
-from .reporter import _TS, categorize
+from .reporter import _TS, result_categories
 
 _MONTHS = {
     m: i
@@ -107,7 +107,7 @@ def build_narrative(result) -> str:
 
 
 def build_attacker_profile(result) -> str:
-    cats = categorize(result.confirmed_findings)
+    cats = result_categories(result)
     present = [c for c in cats if cats[c]]
     mitre = result.expert.mitre_techniques if result.expert else []
     notable = result.expert.notable_iocs() if result.expert else []

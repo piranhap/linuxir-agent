@@ -36,5 +36,7 @@ docz create impl "Your Implementation Title"
 | --- | --- | --- | --- | --- | --- |
 | IMPL-0001 | migrate to docz-style layout | Completed | 2026-12-13 | Piranha | [0001-docz-style-migration.md](0001-docz-style-migration.md) |
 | IMPL-0002 | Project hardening and repo hygiene | In Progress | 2026-12-13 | Piranha | [0002-project-hardening-and-repo-hygiene.md](0002-project-hardening-and-repo-hygiene.md) |
+| IMPL-0003 | Correct staging classification in reports | Completed | 2026-12-18 | Piranha | [0003-correct-staging-classification-in-reports.md](0003-correct-staging-classification-in-reports.md) |
+| IMPL-0004 | Implement and evaluate transfer follow-up | Completed | 2026-12-18 | Piranha | [0004-implement-and-evaluate-transfer-follow-up.md](0004-implement-and-evaluate-transfer-follow-up.md) |
 <!-- markdownlint-restore -->
 <!-- END DOCZ AUTO-GENERATED -->

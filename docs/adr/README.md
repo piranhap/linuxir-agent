@@ -34,5 +34,6 @@ docz create adr "Your ADR Title"
 | ID | Title | Status | Date | Author | Link |
 | --- | --- | --- | --- | --- | --- |
 | ADR-0001 | src/linuxir as the single product core; cmd as a thin CLI shell | Accepted | 2026-12-13 | Piranha | [0001-src-layout-and-thin-cli-shell.md](0001-src-layout-and-thin-cli-shell.md) |
+| ADR-0002 | Bound evidence follow-up to one assignment per case run | Proposed | 2026-12-18 | Piranha | [0002-bound-evidence-follow-up-to-one-assignment-per-case.md](0002-bound-evidence-follow-up-to-one-assignment-per-case.md) |
 <!-- markdownlint-restore -->
 <!-- END DOCZ AUTO-GENERATED -->

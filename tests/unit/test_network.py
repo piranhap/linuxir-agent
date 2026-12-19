@@ -43,7 +43,7 @@ def captured(monkeypatch):
 def test_detect_exfil_sums_and_flags(captured) -> None:
     out = network.detect_exfil("/e.pcap", flag_bytes=1_000_000)
     assert "185.220.101.47: 2,001,400 bytes" in out
-    assert "LARGE OUTBOUND" in out
+    assert "[LARGE]" in out and "unknown" in out
     assert "8.8.8.8: 60 bytes" in out
     assert "8.8.8.8: 60 bytes   [LARGE" not in out  # small transfer not flagged
 
@@ -90,3 +90,10 @@ def test_network_graceful_without_tshark(monkeypatch) -> None:
         network.pcap_summary,
     ):
         assert fn("/whatever.pcap").startswith("[tool unavailable]")
+
+
+def test_destination_only_does_not_prove_direction(captured):
+    output = network.detect_exfil("/e.pcap")
+    assert "unknown" in output
+    assert "OUTBOUND" not in output
+    assert "ip.src" in captured["argv"][0]

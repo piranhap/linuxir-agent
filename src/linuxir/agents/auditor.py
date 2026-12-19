@@ -99,6 +99,13 @@ def _audit_one(ask: Ask, finding: Finding) -> Verdict:
         f"CLAIM (confidence asserted): {finding.confidence}\n\n"
         f"TOOL OUTPUT CITED:\n```\n{finding.source_tool_output}\n```\n"
     )
+    roles = [p for p in finding.proposed_fields if p.state == "candidate"]
+    if roles:
+        # Python already checked each value occurs in a verified span; the auditor judges
+        # the relationship (e.g. whether this account sent or received the file).
+        prompt += "\nFIELD ROLES CLAIMED (reject the claim if any role is wrong):\n" + "\n".join(
+            f"- {p.name} = {p.value}" for p in roles
+        )
     text = ask(_AUDIT_SYSTEM, prompt)
     data = _extract_json(text)
     if "supported" not in data:

@@ -43,6 +43,7 @@ class AgentResult:
     findings: list[Finding]
     turns: int
     messages: list[dict] = field(default_factory=list)
+    calls: int = 0  # gateway dispatches in this invocation (set by the runtime)
 
 
 def run_agent(
@@ -107,7 +108,15 @@ def run_agent(
             result = gateway.dispatch(
                 block.name, dict(block.input), agent=agent_name, usage=turn_usage
             )
-            tool_results.append({"type": "tool_result", "tool_use_id": block.id, "content": result})
+            # Pilot runs pass the read reference as separate metadata beside the evidence
+            # text; default runs keep the plain string content unchanged.
+            ref = gateway.read_reference()
+            content: str | list[dict] = (
+                [{"type": "text", "text": result}, {"type": "text", "text": ref}] if ref else result
+            )
+            tool_results.append(
+                {"type": "tool_result", "tool_use_id": block.id, "content": content}
+            )
         messages.append({"role": "user", "content": tool_results})
 
     findings = gateway.context.findings[start:]

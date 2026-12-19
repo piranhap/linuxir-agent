@@ -44,8 +44,12 @@ from .agents.log_agent import make_log_agent
 from .agents.loop import AgentResult
 from .agents.memory_agent import make_memory_agent
 from .agents.network_agent import make_network_agent
+from .agents.observations import Inventory
+from .agents.transfers import TransferPilot
 from .audit import JSONLAuditLogger
+from .citations import PilotRun
 from .config import CaseConfig
+from .findings import Finding
 from .gateway import ToolGateway, is_blocked
 from .tools import build_tools
 
@@ -73,7 +77,11 @@ class SubscriptionRuntime:
         self.audit = JSONLAuditLogger(case.audit_dir)
         self.gateway = ToolGateway(case, self.audit)
         self.gateway.register_all(build_tools())
+        # Transfer pilot (DESIGN-0004): None on default cases, so no cache or pilot reads.
+        self.pilot = PilotRun(mode=case.pilot_mode) if case.pilot_mode else None
+        self.gateway.attach_pilot(self.pilot)
         self.current_agent = "?"
+        self._last_turns = 0
         self._server = self._build_server()
 
     # -- in-process MCP server over the gateway -----------------------------------
@@ -91,7 +99,10 @@ class SubscriptionRuntime:
             async def handler(args: dict, _name: str = spec.name) -> dict:
                 # The single chokepoint: dispatch runs the ConstraintEnforcer first.
                 out = gateway.dispatch(_name, dict(args), agent=runtime.current_agent)
-                return {"content": [{"type": "text", "text": out}], "is_error": is_blocked(out)}
+                content = [{"type": "text", "text": out}]
+                if ref := gateway.read_reference():  # pilot-only, separate metadata item
+                    content.append({"type": "text", "text": ref})
+                return {"content": content, "is_error": is_blocked(out)}
 
             sdk_tools.append(handler)
 
@@ -118,23 +129,39 @@ class SubscriptionRuntime:
 
     # -- query helpers ------------------------------------------------------------
 
-    async def _run_specialist(self, *, agent_name, system, tool_names, task) -> str:
+    async def _run_specialist(
+        self,
+        *,
+        agent_name,
+        system,
+        tool_names,
+        task,
+        max_turns: int | None = None,
+        call_budget: int | None = None,
+    ) -> str:
         from claude_agent_sdk import ResultMessage, query
 
         self.current_agent = agent_name
         allowed = [f"mcp__{MCP_SERVER_NAME}__{n}" for n in tool_names]
         options = self._options(system=system, allowed_tools=allowed, with_tools=True)
+        if max_turns is not None:
+            options.max_turns = min(options.max_turns or max_turns, max_turns)
         final = ""
         usage: Any = None
         cost: float | None = None
-        async for msg in query(prompt=task, options=options):
-            if isinstance(msg, ResultMessage):
-                final = getattr(msg, "result", "") or final
-                # The Agent SDK reports cumulative token usage for the run on the terminal
-                # ResultMessage. Per-individual-call usage is not exposed on this path (the
-                # SDK owns the tool loop), so we log it once per specialist run.
-                usage = getattr(msg, "usage", None) or usage
-                cost = getattr(msg, "total_cost_usd", None) if cost is None else cost
+        # Each sequential query is its own invocation: a fresh citation cache (pilot only),
+        # released on completion, error or cancellation.
+        with self.gateway.invocation(agent_name, call_budget=call_budget):
+            async for msg in query(prompt=task, options=options):
+                if isinstance(msg, ResultMessage):
+                    final = getattr(msg, "result", "") or final
+                    # The Agent SDK reports cumulative token usage for the run on the
+                    # terminal ResultMessage. Per-call usage is not exposed on this path
+                    # (the SDK owns the tool loop), so we log it once per specialist run.
+                    usage = getattr(msg, "usage", None) or usage
+                    cost = getattr(msg, "total_cost_usd", None) if cost is None else cost
+                    turns = getattr(msg, "num_turns", None)
+                    self._last_turns = turns if isinstance(turns, int) else 0
         if usage is not None:
             self.audit.log_event(kind="llm_usage", agent=agent_name, usage=usage, cost_usd=cost)
         return final
@@ -217,7 +244,7 @@ class SubscriptionRuntime:
                     make_network_agent(),
                     (
                         f"Network telemetry is available ({' and '.join(src)}). Identify "
-                        "attacker/external IPs, C2 beaconing, exfiltration, and transferred-"
+                        "external endpoints, C2 beaconing, exfiltration, and transferred-"
                         "file hash IOCs; use the zeek_* tools for the JSON logs "
                         "(zeek_conn_summary with focus_ip to trace a suspect IP). "
                         "Record findings."
@@ -258,6 +285,64 @@ class SubscriptionRuntime:
         result.all_findings = list(self.gateway.context.findings)
         result.self_corrections = list(self.gateway.context.corrections)
 
+    # -- transfer pilot (DESIGN-0004) ----------------------------------------------
+
+    def _pilot_discover(self, inventory: Inventory, budget: int) -> int:
+        """Bounded inventory listings through the runtime's gated gateway."""
+        self.current_agent = "inventory"
+        with self.gateway.invocation("inventory", call_budget=budget):
+            return inventory.discover(self.gateway, agent="inventory", budget=budget)
+
+    def _pilot_collect(
+        self, result: InvestigationResult, role: str, task: str, max_turns: int, budget: int
+    ) -> tuple[list[Finding], int, int]:
+        """One sequential SDK query; slice exactly the findings it added."""
+        agent = make_log_agent() if role == "log" else make_disk_agent()
+        name = f"{agent.name}_followup"
+        start = len(self.gateway.context.findings)
+        final = asyncio.run(
+            self._run_specialist(
+                agent_name=name,
+                system=agent.system,
+                tool_names=agent.tool_names,
+                task=task,
+                max_turns=max_turns,
+                call_budget=budget,
+            )
+        )
+        new = list(self.gateway.context.findings[start:])
+        for f in new:
+            if f.agent is None:
+                f.agent = name
+        result.agent_results.append(
+            AgentResult(
+                agent=name,
+                final_text=final,
+                findings=new,
+                turns=self._last_turns,
+                calls=self.gateway.last_invocation_calls,
+            )
+        )
+        result.all_findings.extend(new)
+        return new, self.gateway.last_invocation_calls, self._last_turns
+
+    def _run_transfer_pilot(self, result: InvestigationResult, ask) -> None:
+        if self.pilot is None:
+            return
+        pilot = TransferPilot(
+            self.case,
+            self.audit,
+            self.pilot,
+            ask=ask,
+            audit_findings=lambda fs: audit_findings(ask, fs, audit=self.audit),
+            collect=lambda role, task, turns, budget: self._pilot_collect(
+                result, role, task, turns, budget
+            ),
+            discover=self._pilot_discover,
+        )
+        result.transfer = pilot.run(result.all_findings)
+        result.confirmed_findings = [f for f in result.all_findings if f.confirmed]
+
     def run(self) -> InvestigationResult:
         result = InvestigationResult(case=self.case)
 
@@ -271,6 +356,7 @@ class SubscriptionRuntime:
             return asyncio.run(self._ask_async(system, user))
 
         result.confirmed_findings = audit_findings(ask, result.all_findings, audit=self.audit)
+        self._run_transfer_pilot(result, ask)
         result.correlations = correlate_findings(result.confirmed_findings)
         for c in result.correlations:
             self.audit.log_event(kind="correlation", note=c)
@@ -283,7 +369,11 @@ class SubscriptionRuntime:
             payload={"confirmed": len(result.confirmed_findings)},
         )
         result.expert = expert_enrich(
-            ask, result.confirmed_findings, audit=self.audit, correlations=result.correlations
+            ask,
+            result.confirmed_findings,
+            audit=self.audit,
+            correlations=result.correlations,
+            transfers=result.transfer_assessments if result.transfer else None,
         )
         (self.case.vault_path / "analysis-polished.md").write_text(
             result.expert.polished_markdown, encoding="utf-8"

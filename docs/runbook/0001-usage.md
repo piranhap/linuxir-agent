@@ -34,11 +34,15 @@ created: 2026-06-13
     - [Steps](#steps-3)
     - [Verification](#verification-3)
     - [Rollback](#rollback-3)
+  - [Procedure 5: Run the transfer pilot and interpret question 10](#procedure-5-run-the-transfer-pilot-and-interpret-question-10)
+    - [Steps](#steps-4)
+    - [Verification](#verification-4)
+    - [Rollback](#rollback-4)
 - [Troubleshooting](#troubleshooting)
   - [Scenario: A subscription run is billed to the API](#scenario-a-subscription-run-is-billed-to-the-api)
-    - [Steps](#steps-4)
-  - [Scenario: An analysis reports a tool as unavailable](#scenario-an-analysis-reports-a-tool-as-unavailable)
     - [Steps](#steps-5)
+  - [Scenario: An analysis reports a tool as unavailable](#scenario-an-analysis-reports-a-tool-as-unavailable)
+    - [Steps](#steps-6)
 - [Escalation](#escalation)
 - [References](#references)
 <!-- markdownlint-restore -->
@@ -49,13 +53,15 @@ created: 2026-06-13
 
 | Date | PR | Commit | Verified by |
 | ---- | -- | ------ | ----------- |
-| 2026-12-13 |  | 655dc26 | maintainer (local run) |
+| 2026-12-18 |  | 7f40ffe | coding agent (offline only) |
 
-**Notes:** Installed with `just setup`, then ran Procedure 4: `uv run pytest`
-(136 passed, 1 skipped) and the offline demo against
-`cases/sample-case.yaml`, plus `linuxir spoliation-test` (10/10 blocked).
-The subscription and billed-API runs (Procedures 2–3 with `--auth`) were
-not re-run.
+**Notes:** Uncommitted working tree on top of 7f40ffe. Procedure 5 verified offline only. `just check` passed (297 tests),
+including the scripted transfer-pilot replay in both transports and an
+offline CLI run with both pilot flags enabled. No live model, network or real
+case was used. The FOR577 comparison is blocked (see IMPL-0004 Results).
+Procedures 2–3 with `--auth` and the live dataset step of Procedure 4 were not
+re-run. The previous verification (2026-12-13, 655dc26) covered `just setup`,
+the test suite, the offline demo and `linuxir spoliation-test` (10/10 blocked).
 
 <!--docz:last-verified:end-->
 
@@ -311,6 +317,84 @@ Run the test suite, the offline demo, or a real-world dataset.
 #### Rollback
 
 1. Not applicable.
+
+<!--docz:rollback:end-->
+<!--docz:procedure:end-->
+
+<!--docz:procedure:start-->
+### Procedure 5: Run the transfer pilot and interpret question 10
+
+Pilot for [DESIGN-0004](../design/0004-audited-transfer-assessment-and-evidence-follow-up.md)
+and [ADR-0002](../adr/0002-bound-evidence-follow-up-to-one-assignment-per-case.md). Both
+settings default to `false`. A default case behaves exactly as before, apart from the
+corrected direction labels and the neutral network prompt.
+
+<!--docz:steps:start-->
+#### Steps
+
+1. Add the settings to the case YAML. Flags must be YAML booleans. Authority paths are
+   resolved relative to the case file and must stay inside `evidence_scope`, otherwise
+   loading fails:
+
+   ```yaml
+   internal_networks: [10.42.0.0/16]   # complete internal ranges per address family
+   transfer_assessment: true            # verify citations, assess each transfer
+   transfer_followup: true              # also allow ONE targeted follow-up per run
+   transfer_authority_sources: [./evidence/approvals.log]
+   ```
+
+   `transfer_followup: true` without `transfer_assessment: true` is rejected.
+2. Run as usual (`linuxir analyze --case <case>.yaml`, any runtime). Use `--offline` or the
+   replay harness (`linuxir.pilot_replay`) for rehearsal. Each CLI invocation is a new run
+   with a new run ID.
+3. Read `vault/Report/compromise-answers.md` question 10. On pilot runs it is rendered only
+   from the audited assessment, one line per transfer:
+   - **confirmed exfiltration**: outbound, completed, identified data, linked recipient
+     and unauthorized disclosure established, either by an applicable denial or by
+     independently recorded attacker control of the *receiving account* plus a linked
+     receipt. The combined claim passed the auditor.
+   - **authorized**: completed, and an approval from a designated authority source covers
+     this recipient, data and account.
+   - **suspicious**: attempted or failed delivery with verified unauthorized intent.
+   - **inconclusive**: everything else. The `Unresolved:` lines list the missing facts.
+     `Flagged for analyst review` means conflicting records or a rejected combined audit.
+     Resolve these by hand.
+
+   An external address, large volume, missing approval, unknown recipient, provider or IP
+   match, or shell history alone never confirms disclosure. Local staging, inbound copies
+   and internal moves stay descriptive.
+4. Check the follow-up line. `Follow-up lookup: transfer T… → source S…` names the single
+   assignment, and `Deferred lookup` names checks left for an analyst. `No follow-up ran: invalid`
+   means the planner response was rejected as a whole and nothing was dispatched.
+5. Audit trail: `audit/tool-calls.jsonl` holds every read, including inventory listings
+   (`agent: inventory`) and follow-up calls (`agent: *_followup`). It also holds
+   `citations_checked`, `transfer_assessed` and `transfer_pilot_done` events (call counts,
+   elapsed time, citation losses by cause). `runs/<run_id>/` holds the locked checkpoint
+   and the de-duplicated state events.
+
+<!--docz:steps:end-->
+
+<!--docz:verification:start-->
+#### Verification
+
+- `runs/<run_id>/checkpoint.json` shows `"state": "closed"`. Any other state means the run
+  was interrupted. The next run reports it under `interrupted_runs` and never replays it.
+- A follow-up used at most 6 model turns and 8 gateway calls (`decision: budget_exhausted`
+  lines mark refused calls).
+- `just test` passes, including `tests/integration/test_transfer_replay.py` (12 scripted
+  scenarios × 4 variants).
+
+<!--docz:verification:end-->
+
+<!--docz:rollback:start-->
+#### Rollback
+
+1. Set `transfer_followup: false` to stop extra collection. Replays then show zero
+   additional assignments, and the citation and audit checks keep running.
+2. Also set `transfer_assessment: false` and rerun in a **fresh workspace** to restore
+   legacy reporting. Keep the earlier workspace, including its `runs/` checkpoints and the
+   disputed report, for comparison. Flag unverified transfer claims for human review
+   before release.
 
 <!--docz:rollback:end-->
 <!--docz:procedure:end-->

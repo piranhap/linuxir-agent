@@ -9,16 +9,21 @@ nav:
         - Overview: design/README.md
         - 'DESIGN-0001: docz-style repo layout for linuxir': design/0001-docz-style-layout.md
         - 'DESIGN-0002: Evidence datasets': design/0002-evidence-dataset.md
+        - 'DESIGN-0003: Distinguish local staging from exfiltration in reports': design/0003-distinguish-local-staging-from-exfiltration-in-reports.md
     - Implementation Plans:
         - Overview: impl/README.md
         - 'IMPL-0001: migrate to docz-style layout': impl/0001-docz-style-migration.md
         - 'IMPL-0002: Project hardening and repo hygiene': impl/0002-project-hardening-and-repo-hygiene.md
+        - 'IMPL-0003: Correct staging classification in reports': impl/0003-correct-staging-classification-in-reports.md
     - Investigations:
         - Overview: investigation/README.md
         - 'INV-0001: Accuracy & integrity report': investigation/0001-accuracy-report.md
         - 'INV-0002: FOR577 run vs. ground truth': investigation/0002-for577-ground-truth.md
+        - 'INV-0003: Can local archive creation trigger an exfiltration answer': investigation/0003-can-local-archive-creation-trigger-an-exfiltration-answer.md
+        - 'INV-0004: How ARTEX coordination maps to LinuxIR': investigation/0004-how-artex-coordination-maps-to-linuxir.md
     - RFCs:
         - Overview: rfc/README.md
+        - 'RFC-0001: Evidence-driven coordination for defensive investigations': rfc/0001-evidence-driven-coordination-for-defensive-investigations.md
     - Runbooks:
         - Overview: runbook/README.md
         - 'RB-0001: LinuxIR Agent — Usage & Testing Guide': runbook/0001-usage.md

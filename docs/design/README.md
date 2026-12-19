@@ -36,5 +36,7 @@ docz create design "Your Design Title"
 | --- | --- | --- | --- | --- | --- |
 | DESIGN-0001 | docz-style repo layout for linuxir | Implemented | 2026-12-13 | Piranha | [0001-docz-style-layout.md](0001-docz-style-layout.md) |
 | DESIGN-0002 | Evidence datasets | Implemented | 2026-06-09 | Piranha | [0002-evidence-dataset.md](0002-evidence-dataset.md) |
+| DESIGN-0003 | Distinguish local staging from exfiltration in reports | Implemented | 2026-12-18 | Piranha | [0003-distinguish-local-staging-from-exfiltration-in-reports.md](0003-distinguish-local-staging-from-exfiltration-in-reports.md) |
+| DESIGN-0004 | Audited transfer assessment and evidence follow-up | Draft | 2026-12-18 | Piranha | [0004-audited-transfer-assessment-and-evidence-follow-up.md](0004-audited-transfer-assessment-and-evidence-follow-up.md) |
 <!-- markdownlint-restore -->
 <!-- END DOCZ AUTO-GENERATED -->

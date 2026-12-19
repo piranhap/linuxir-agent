@@ -18,7 +18,9 @@ import shlex
 from pathlib import Path
 
 from .adapters import disk, geoip, intel, logs, memory, network, web, zeek
-from .adapters.base import run_binary, summarize
+from .adapters.base import EvidenceResult, run_binary, summarize
+from .agents.observations import check_proposed_fields
+from .citations import verify_quote
 from .findings import Confidence, Finding
 from .gateway import ToolContext, ToolSpec
 
@@ -157,8 +159,10 @@ def _h_web_access(_inp: dict, ctx: ToolContext) -> str:
     return web.parse_access(_roots(ctx))
 
 
-def _h_zeek_conn(inp: dict, ctx: ToolContext) -> str:
-    return zeek.conn_summary(_roots(ctx), focus_ip=inp.get("focus_ip"))
+def _h_zeek_conn(inp: dict, ctx: ToolContext) -> EvidenceResult:
+    return zeek.conn_result(
+        _roots(ctx), focus_ip=inp.get("focus_ip"), networks=ctx.case.internal_networks
+    )
 
 
 def _h_zeek_http(_inp: dict, ctx: ToolContext) -> str:
@@ -173,12 +177,12 @@ def _h_zeek_files(_inp: dict, ctx: ToolContext) -> str:
     return zeek.file_hashes(_roots(ctx))
 
 
-def _h_read(inp: dict, _ctx: ToolContext) -> str:
-    return disk.read_text_file(Path(inp["path"]))
+def _h_read(inp: dict, _ctx: ToolContext) -> EvidenceResult:
+    return disk.read_result(Path(inp["path"]))
 
 
-def _h_list(inp: dict, _ctx: ToolContext) -> str:
-    return disk.list_dir(Path(inp["path"]))
+def _h_list(inp: dict, _ctx: ToolContext) -> EvidenceResult:
+    return disk.directory_result(Path(inp["path"]))
 
 
 def _h_bash(inp: dict, _ctx: ToolContext) -> str:
@@ -226,8 +230,8 @@ def _h_http(inp: dict, _ctx: ToolContext) -> str:
     return network.extract_http(inp["pcap"])
 
 
-def _h_exfil(inp: dict, _ctx: ToolContext) -> str:
-    return network.detect_exfil(inp["pcap"])
+def _h_exfil(inp: dict, ctx: ToolContext) -> EvidenceResult:
+    return network.exfil_result(inp["pcap"], networks=ctx.case.internal_networks)
 
 
 def _h_credentials(inp: dict, _ctx: ToolContext) -> str:
@@ -254,6 +258,46 @@ def _h_intel_domain(inp: dict, _ctx: ToolContext) -> str:
     return intel.lookup_domain(inp["domain"]).render()
 
 
+def _offset(value: object) -> int | None:
+    """Offsets must be real integers (``bool`` and numeric strings are not accepted)."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    return None if value is None else -1  # -1 always fails the range check
+
+
+def _verify_citations(finding: Finding, inp: dict, ctx: ToolContext) -> None:
+    """Pilot only: check each quote server-side against this invocation's eligible reads.
+
+    The gateway owns verification status; a model cannot mark its own quote verified.
+    Without explicit ``citations`` the legacy ``source_tool_output`` is one quote.
+    """
+    raw = inp.get("citations") or []
+    if not raw and finding.source_tool_output.strip():
+        raw = [{"quote": finding.source_tool_output.strip()}]
+    for i, item in enumerate(raw):
+        finding.citations.append(
+            verify_quote(
+                ctx.invocation,
+                ctx.pilot,
+                citation_id=f"C-{ctx.current_tool_call_id}-{i + 1}",
+                quote=str(item.get("quote", "")),
+                read_id=str(item["read_id"]) if item.get("read_id") else None,
+                start=_offset(item.get("start")),
+                end=_offset(item.get("end")),
+            )
+        )
+    if inp.get("fields"):
+        finding.proposed_fields = check_proposed_fields(list(inp["fields"]), finding.citations)
+    ctx.audit.log_event(
+        kind="citations_checked",
+        submission_id=ctx.current_tool_call_id,
+        finding_id=finding.id,
+        results=[c.result for c in finding.citations],
+        read_ids=[c.read_id for c in finding.citations],
+        fields=[(f.name, f.state) for f in finding.proposed_fields],
+    )
+
+
 def _h_record_finding(inp: dict, ctx: ToolContext) -> str:
     finding = Finding(
         id=inp["id"],
@@ -265,6 +309,8 @@ def _h_record_finding(inp: dict, ctx: ToolContext) -> str:
         source_tool_output=inp.get("source_tool_output", ""),
         tool_call_id=ctx.current_tool_call_id,
     )
+    if ctx.pilot is not None:
+        _verify_citations(finding, inp, ctx)
     ctx.findings.append(finding)
     ctx.audit.log_finding(finding=finding.model_dump())
     return (
@@ -303,6 +349,37 @@ _FINDING_SCHEMA = {
             "type": "string",
             "description": "Verbatim tool output the claim rests on. The auditor verifies "
             "the claim against THIS text — include the exact lines you relied on.",
+        },
+        "citations": {
+            "type": "array",
+            "description": "Optional. One entry per contiguous quote. When a quote repeats, "
+            "pass the read_id shown beside the tool result and the character offsets.",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "quote": {"type": "string"},
+                    "read_id": {"type": "string"},
+                    "start": {"type": "integer", "minimum": 0},
+                    "end": {"type": "integer", "minimum": 1},
+                },
+                "required": ["quote"],
+                "additionalProperties": False,
+            },
+        },
+        "fields": {
+            "type": "array",
+            "description": "Optional typed values (host, account, sender, recipient, job, "
+            "session, object, timestamp, ...) each citing indexes into citations.",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "value": {"type": "string"},
+                    "citations": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+                },
+                "required": ["name", "value", "citations"],
+                "additionalProperties": False,
+            },
         },
     },
     "required": ["id", "title", "description", "confidence", "source_tool_output"],
@@ -654,8 +731,7 @@ def build_tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             "network_detect_exfil",
-            "Sum outbound bytes per destination IP and flag large transfers — candidate "
-            "data exfiltration.",
+            "Rank IPv4 packet bytes by destination and direction. Unknown means unverified.",
             _pcap_schema(),
             _h_exfil,
             path_params=("pcap",),

@@ -35,5 +35,6 @@ docz create rfc "Your RFC Title"
 <!-- markdownlint-disable MD013 -->
 | ID | Title | Status | Date | Author | Link |
 | --- | --- | --- | --- | --- | --- |
+| RFC-0001 | Evidence-driven coordination for defensive investigations | Proposed | 2026-12-18 | Piranha | [0001-evidence-driven-coordination-for-defensive-investigations.md](0001-evidence-driven-coordination-for-defensive-investigations.md) |
 <!-- markdownlint-restore -->
 <!-- END DOCZ AUTO-GENERATED -->
