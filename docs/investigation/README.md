@@ -17,5 +17,7 @@ Design docs, plans, and implementation docs can reference investigations by ID
 | --- | --- | --- | --- | --- | --- |
 | INV-0001 | Accuracy & integrity report | Concluded | 2026-06-09 | Piranha | [0001-accuracy-report.md](0001-accuracy-report.md) |
 | INV-0002 | FOR577 run vs. ground truth | Concluded | 2026-06-15 | Piranha | [0002-for577-ground-truth.md](0002-for577-ground-truth.md) |
+| INV-0003 | Can local archive creation trigger an exfiltration answer | Concluded | 2026-12-18 | Piranha | [0003-can-local-archive-creation-trigger-an-exfiltration-answer.md](0003-can-local-archive-creation-trigger-an-exfiltration-answer.md) |
+| INV-0004 | How ARTEX coordination maps to LinuxIR | Concluded | 2026-12-18 | Piranha | [0004-how-artex-coordination-maps-to-linuxir.md](0004-how-artex-coordination-maps-to-linuxir.md) |
 <!-- markdownlint-restore -->
 <!-- END DOCZ AUTO-GENERATED -->

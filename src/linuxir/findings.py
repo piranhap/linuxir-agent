@@ -27,6 +27,37 @@ class HallucinationRisk(StrEnum):
     HIGH = "high"
 
 
+class Citation(BaseModel):
+    """One contiguous quote bound to the gateway read it came from (DESIGN-0004).
+
+    Offsets are zero-based Unicode character offsets into the read's evidence text with an
+    exclusive end. ``result`` is ``verified`` only for a unique, exact match; every other
+    value explains why the quote cannot support automated confirmation.
+    """
+
+    id: str
+    run_id: str | None = None
+    invocation_id: str | None = None
+    read_id: str | None = None
+    locator: str | None = None
+    tool: str | None = None
+    quote: str
+    start: int | None = None
+    end: int | None = None
+    verified: bool = False
+    result: str = "unverified"
+
+
+class ProposedField(BaseModel):
+    """A model-proposed field value, checked by Python against cited spans."""
+
+    name: str
+    value: str
+    citation_ids: list[str] = Field(default_factory=list)
+    state: str = "candidate"  # candidate | verified | rejected
+    reason: str = ""
+
+
 class Finding(BaseModel):
     """A single investigative conclusion, with the evidence that backs it."""
 
@@ -50,6 +81,10 @@ class Finding(BaseModel):
         default=None, description="The internal ID of the tool call that recorded this finding."
     )
     agent: str | None = Field(default=None, description="Which agent produced it.")
+    # Pilot-only provenance (empty for legacy findings, which still load unchanged).
+    # ``tool_call_id`` stays the *submission* ID; each citation names its *read* ID.
+    citations: list[Citation] = Field(default_factory=list)
+    proposed_fields: list[ProposedField] = Field(default_factory=list)
 
     # Set by the auditor pass.
     hallucination_risk: HallucinationRisk = HallucinationRisk.NONE

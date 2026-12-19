@@ -14,7 +14,36 @@ from __future__ import annotations
 
 import shutil
 import subprocess
-from typing import Any, TypedDict
+from dataclasses import dataclass
+from typing import Any, Literal, TypedDict
+
+
+@dataclass(frozen=True)
+class EvidenceResult:
+    """One read before the gateway adds recovery guidance."""
+
+    status: Literal["success", "partial", "unavailable", "error"]
+    source_locator: str
+    evidence_text: str = ""
+    diagnostics: str = ""
+    truncated: bool = False
+    coverage: str = ""
+    # Per-record provenance: each entry names its originating locator (``file:line`` or
+    # ``frame:N``) plus typed fields. Only records listed here can become observations.
+    records: tuple[dict[str, str], ...] = ()
+
+    @property
+    def eligible(self) -> bool:
+        """Only observed spans from successful or partial reads can support citations."""
+        return self.status in ("success", "partial") and bool(self.evidence_text)
+
+    @property
+    def complete(self) -> bool:
+        """A complete result may prove absence; partial or truncated results never do."""
+        return self.status == "success" and not self.truncated
+
+    def render(self) -> str:
+        return "\n".join(part for part in (self.evidence_text, self.diagnostics) if part)
 
 
 class BinaryResult(TypedDict, total=False):

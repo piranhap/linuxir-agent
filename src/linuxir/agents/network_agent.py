@@ -16,8 +16,8 @@ _CHECKLIST = """\
 - Protocol summary + conversations: identify external endpoints and high-volume transfers.
 - Beaconing: use detect_beaconing and look for near-constant inter-arrival times to one
   external IP (e.g. every ~60s) — the classic C2 signature.
-- network_detect_exfil: rank destinations by outbound bytes; large transfers are candidate
-  data exfiltration.
+- network_detect_exfil: rank packet bytes by direction and destination. Preserve unknown direction.
+  Volume alone cannot establish delivery or unauthorized disclosure.
 - network_extract_dns / network_extract_http: C2 or exfil domains, suspicious URIs, and
   odd User-Agents (tooling fingerprints).
 - network_extract_credentials: cleartext HTTP Basic / FTP / telnet secrets in the capture.
@@ -29,7 +29,7 @@ _CHECKLIST = """\
   zeek_file_hashes for transferred-file hash IOCs — RECORD A FINDING for every risky-mime
   (⚠) transfer, quoting the full sha256 from the "File-hash IOCs (full)" section so the hash
   reaches the IOC/TTP table; zeek_dns for C2/exfil domains; zeek_http
-  for tooling/C2 over HTTP. Internal hosts are 10.x — external IPs are the attacker side.
+  for tooling/C2 over HTTP. Use verified locality. An external IP alone cannot identify an attacker.
 Cite the exact tool output (intervals, byte counts, endpoints) behind each finding.
 """
 

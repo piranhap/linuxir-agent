@@ -118,3 +118,17 @@ def test_no_phantom_user_from_host_path(tmp_path):
     b = _f("b", "log", "y", desc="found", refs=["/home/sansforensics/case/ev/var/log/auth.log"])
     notes = correlate_findings([a, b])
     assert not any("sansforensics" in n for n in notes)
+
+
+def test_local_staging_alone_does_not_confirm_exfiltration(tmp_path):
+    result = _result(tmp_path)
+    result.confirmed_findings = [
+        _f(
+            "stage",
+            "disk",
+            "Encrypted archive of loot",
+            desc="tar created locally",
+            tech="T1560.001",
+        )
+    ]
+    assert "No data exfiltration confirmed." in reporter.build_compromise_answers(result)

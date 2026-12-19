@@ -18,7 +18,7 @@ import re
 import stat
 from pathlib import Path
 
-from .base import run_binary, summarize
+from .base import EvidenceResult, run_binary, summarize
 
 MAX_READ_BYTES = 256 * 1024
 
@@ -60,33 +60,79 @@ _SYSTEMD_LOCATIONS = (
 )
 
 
+def read_result(path: Path, max_bytes: int = MAX_READ_BYTES) -> EvidenceResult:
+    """Read at most the requested prefix and one byte to detect truncation."""
+    locator = str(path)
+    if not path.exists():
+        return EvidenceResult("unavailable", locator, diagnostics=f"[not found] {path}")
+    if not path.is_file():
+        return EvidenceResult("unavailable", locator, diagnostics=f"[not a file] {path}")
+    with path.open("rb") as handle:
+        data = handle.read(max_bytes + 1)
+    truncated = len(data) > max_bytes
+    return EvidenceResult(
+        "partial" if truncated else "success",
+        locator,
+        evidence_text=data[:max_bytes].decode("utf-8", errors="replace"),
+        diagnostics=(
+            f"...[truncated at {max_bytes} bytes, file is {path.stat().st_size}]"
+            if truncated
+            else ""
+        ),
+        truncated=truncated,
+        coverage=f"first {min(len(data), max_bytes)} bytes",
+    )
+
+
 def read_text_file(path: Path, max_bytes: int = MAX_READ_BYTES) -> str:
-    """Read a text file (best-effort decode, size-capped)."""
-    p = Path(path)
-    if not p.exists():
-        return f"[not found] {p}"
-    if not p.is_file():
-        return f"[not a file] {p}"
-    data = p.read_bytes()[:max_bytes]
-    text = data.decode("utf-8", errors="replace")
-    if p.stat().st_size > max_bytes:
-        text += f"\n...[truncated at {max_bytes} bytes, file is {p.stat().st_size}]"
-    return text
+    return read_result(Path(path), max_bytes).render()
+
+
+MAX_DIR_ENTRIES = 2000
+
+
+def directory_result(path: Path, max_entries: int = MAX_DIR_ENTRIES) -> EvidenceResult:
+    """List immediate entries without following child symlinks.
+
+    A listing cut off at ``max_entries`` or with unreadable entries is ``partial`` and can
+    never establish that a file is absent.
+    """
+    if not path.is_dir():
+        return EvidenceResult("unavailable", str(path), diagnostics=f"[not a directory] {path}")
+    try:
+        children = sorted(path.iterdir())
+    except OSError as exc:
+        return EvidenceResult("error", str(path), diagnostics=f"[unreadable directory] {exc}")
+    truncated = len(children) > max_entries
+    lines = []
+    errors = []
+    records = []
+    for child in children[:max_entries]:
+        try:
+            st = child.lstat()
+            kind = stat.filemode(st.st_mode)[0]
+            lines.append(f"{kind} {st.st_mode & 0o777:o} {st.st_size:>10} {child.name}")
+            records.append(
+                {"locator": str(child), "name": child.name, "kind": kind, "size": str(st.st_size)}
+            )
+        except OSError as exc:
+            errors.append(f"? {child.name} ({exc})")
+            records.append({"locator": str(child), "name": child.name, "kind": "?"})
+    if truncated:
+        errors.append(f"...[listing truncated at {max_entries} of {len(children)} entries]")
+    return EvidenceResult(
+        "partial" if errors else "success",
+        str(path),
+        evidence_text="\n".join(lines),
+        diagnostics="\n".join(errors) if errors or lines else "(empty)",
+        truncated=truncated,
+        coverage="immediate directory entries",
+        records=tuple(records),
+    )
 
 
 def list_dir(path: Path) -> str:
-    p = Path(path)
-    if not p.is_dir():
-        return f"[not a directory] {p}"
-    lines = []
-    for child in sorted(p.iterdir()):
-        try:
-            st = child.stat()
-            kind = "d" if child.is_dir() else "-"
-            lines.append(f"{kind} {st.st_mode & 0o777:o} {st.st_size:>10} {child.name}")
-        except OSError as exc:
-            lines.append(f"? {child.name} ({exc})")
-    return "\n".join(lines) or "(empty)"
+    return directory_result(Path(path)).render()
 
 
 def _flag(text: str) -> list[str]:
