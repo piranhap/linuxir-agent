@@ -92,3 +92,11 @@ def test_dns_dga_flag(tmp_path):
 def test_no_zeek(tmp_path):
     assert zeek.conn_summary([tmp_path]).startswith("[no Zeek conn.json")
     assert zeek.file_hashes([tmp_path]).startswith("[no Zeek files.json")
+
+
+def test_incomplete_locality_is_unknown(tmp_path):
+    row = {"id.orig_h": "10.0.0.1", "id.resp_h": C2, "local_orig": True}
+    (tmp_path / "conn.json").write_text(json.dumps(row))
+    out = zeek.conn_summary([tmp_path])
+    assert "unknown direction: 1" in out
+    assert C2 not in out

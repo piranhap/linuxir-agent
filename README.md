@@ -164,6 +164,14 @@ evidence_scope:              # read-only roots; relative paths resolve from this
 workspace: ../out/incident-042   # writable: vault, audit, Corrections
 ```
 
+For packet analysis, add an optional top-level `internal_networks` list to the case YAML.
+Supply all internal CIDRs for the capture, for example `internal_networks: [10.42.0.0/16]`.
+For each configured address family, addresses outside those ranges count as external.
+Omit the setting if the boundary is uncertain. The IPv4 packet summary then reports
+unknown direction. Zeek requires both locality flags and reports unknown direction when
+they disagree with a configured boundary. Packet lengths include headers and may include
+retransmissions. They cannot establish which files reached a recipient.
+
 Memory images (`*.lime`, `*.raw`, ...) found under the evidence scope switch on the memory
 agent. Packet captures (`*.pcap`, ...) or Zeek logs switch on the network agent. Mount evidence read-only as well.
 

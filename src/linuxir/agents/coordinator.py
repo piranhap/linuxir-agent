@@ -26,6 +26,7 @@ from typing import Any
 
 from .. import selfcorrect
 from ..audit import JSONLAuditLogger
+from ..citations import PilotRun
 from ..config import CaseConfig
 from ..findings import Finding
 from ..gateway import ToolGateway
@@ -39,6 +40,8 @@ from .log_agent import make_log_agent
 from .loop import AgentResult
 from .memory_agent import make_memory_agent
 from .network_agent import make_network_agent
+from .observations import Inventory
+from .transfers import PilotOutcome, TransferAssessment, TransferPilot
 
 _MEMORY_EXT = {".lime", ".mem", ".raw", ".dmp", ".vmem", ".img.mem"}
 _PCAP_EXT = {".pcap", ".pcapng", ".cap"}
@@ -102,6 +105,12 @@ class InvestigationResult:
     iterations: int = 0  # how many orchestration iterations ran
     partial: bool = False  # True if max_iterations hit before stabilizing
     expert: ExpertResult | None = None  # IR-expert review + threat-intel enrichment
+    # Transfer pilot outcome (DESIGN-0004). None on legacy runs; reports then fall back.
+    transfer: PilotOutcome | None = None
+
+    @property
+    def transfer_assessments(self) -> list[TransferAssessment]:
+        return list(self.transfer.assessments) if self.transfer else []
 
 
 class Coordinator:
@@ -112,6 +121,9 @@ class Coordinator:
         case.ensure_workspace()
         self.audit = JSONLAuditLogger(case.audit_dir)
         self._reanalysis_done = False  # the expert may request re-analysis at most once
+        # Transfer pilot (DESIGN-0004): None on default cases, so no cache or pilot reads.
+        self.pilot = PilotRun(mode=case.pilot_mode) if case.pilot_mode else None
+        self.transfer_policy = "conditional"  # "fixed" only for the evaluation baseline
 
     # -- detection ----------------------------------------------------------------
 
@@ -171,7 +183,7 @@ class Coordinator:
                     make_network_agent(),
                     (
                         f"Network telemetry is available ({' and '.join(src)}). Identify "
-                        "attacker/external IPs, C2 beaconing, data exfiltration, and "
+                        "external endpoints, C2 beaconing, data exfiltration, and "
                         "transferred-file hash IOCs; use the zeek_* tools for the JSON "
                         "logs (zeek_conn_summary with focus_ip to trace a suspect IP). "
                         "Record findings."
@@ -180,16 +192,24 @@ class Coordinator:
             )
         return plan
 
-    def _run_one_specialist(self, agent: Any, task: str) -> tuple[AgentResult, list]:
+    def _run_one_specialist(
+        self,
+        agent: Any,
+        task: str,
+        *,
+        call_budget: int | None = None,
+    ) -> tuple[AgentResult, list]:
         """Run a single specialist in its OWN gateway/context (parallel-safe isolation).
 
         Each agent holding only its own gateway means concurrent agents never race on a
         shared findings list — the per-agent context partitioning the design relies on.
         The ConstraintEnforcer still gates every call, and the shared (locked) audit logger
-        keeps one authoritative record across threads.
+        keeps one authoritative record across threads. On pilot runs the invocation gets a
+        fresh citation cache, released when the agent returns or raises.
         """
         gateway = ToolGateway(self.case, self.audit)
         gateway.register_all(build_tools())
+        gateway.attach_pilot(self.pilot)
         self.audit.log_agent_message(
             sender="orchestrator",
             receiver=agent.name,
@@ -197,7 +217,9 @@ class Coordinator:
             payload={"task": task[:200]},
         )
         self.audit.log_event(kind="agent_start", agent=agent.name)
-        res = agent.run(self.client, gateway, task)
+        with gateway.invocation(agent.name, call_budget=call_budget):
+            res = agent.run(self.client, gateway, task)
+        res.calls = gateway.last_invocation_calls
         for f in res.findings:
             if f.agent is None:
                 f.agent = agent.name
@@ -237,6 +259,49 @@ class Coordinator:
                 result.all_findings.extend(res.findings)
                 result.self_corrections.extend(corrections)
 
+    # -- transfer pilot (DESIGN-0004) ----------------------------------------------
+
+    def _pilot_discover(self, inventory: Inventory, budget: int) -> int:
+        """Bounded inventory listings through a fresh, gated gateway (recorded apart)."""
+        gateway = ToolGateway(self.case, self.audit)
+        gateway.register_all(build_tools())
+        gateway.attach_pilot(self.pilot)
+        with gateway.invocation("inventory", call_budget=budget):
+            return inventory.discover(gateway, agent="inventory", budget=budget)
+
+    def _pilot_collect(
+        self, result: InvestigationResult, role: str, task: str, max_turns: int, budget: int
+    ) -> tuple[list[Finding], int, int]:
+        """Reuse ``_run_one_specialist`` and merge its isolated results exactly once."""
+        agent = make_log_agent() if role == "log" else make_disk_agent()
+        agent.name = f"{agent.name}_followup"
+        agent.max_turns = min(max_turns, agent.max_turns)
+        res, corrections = self._run_one_specialist(agent, task, call_budget=budget)
+        result.agent_results.append(res)
+        result.all_findings.extend(res.findings)
+        result.self_corrections.extend(corrections)
+        return list(res.findings), res.calls, res.turns
+
+    def _run_transfer_pilot(self, result: InvestigationResult) -> None:
+        if self.pilot is None:
+            return
+        ask = messages_ask(self.client, MODEL_EXPERT)
+        audit_ask = messages_ask(self.client, MODEL_AUDITOR)
+        pilot = TransferPilot(
+            self.case,
+            self.audit,
+            self.pilot,
+            ask=ask,
+            audit_findings=lambda fs: audit_findings(audit_ask, fs, audit=self.audit),
+            collect=lambda role, task, turns, budget: self._pilot_collect(
+                result, role, task, turns, budget
+            ),
+            discover=self._pilot_discover,
+            policy=self.transfer_policy,
+        )
+        result.transfer = pilot.run(result.all_findings)
+        result.confirmed_findings = [f for f in result.all_findings if f.confirmed]
+
     def _run_expert_pass(self, result: InvestigationResult) -> None:
         """Senior IR-expert review + threat-intel enrichment over the confirmed findings."""
         self.audit.log_agent_message(
@@ -252,6 +317,7 @@ class Coordinator:
             audit=self.audit,
             correlations=result.correlations,
             reanalysis_allowed=not self._reanalysis_done,
+            transfers=result.transfer_assessments if result.transfer else None,
         )
         (self.case.vault_path / "analysis-polished.md").write_text(
             result.expert.polished_markdown, encoding="utf-8"
@@ -332,6 +398,9 @@ class Coordinator:
                         "dropped": len(result.all_findings) - len(result.confirmed_findings),
                     },
                 )
+                # The pilot runs once per run, after the initial audit; expert-driven
+                # re-analysis iterations retain its recorded decision (ADR-0002).
+                self._run_transfer_pilot(result)
 
             # Correlate confirmed findings across artifacts (IP + user/path links).
             result.correlations = correlate_findings(result.confirmed_findings)

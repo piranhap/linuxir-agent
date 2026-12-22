@@ -76,8 +76,8 @@ _CATEGORIES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ),
     ),
     "exfiltration": (
-        ("T1041", "T1048", "T1567", "T1560", "T1052"),
-        ("exfil", "scp", "rsync", "archive", "tar ", "upload", "encrypt", "gpg --encrypt", "loot"),
+        ("T1041", "T1048", "T1567", "T1052"),
+        ("exfil", "scp", "rsync", "upload"),
     ),
     "antiforensics": (
         ("T1070", "T1027", "T1551", "T1562"),
@@ -163,6 +163,87 @@ def categorize(findings: list[Finding]) -> OrderedDict[str, list[Finding]]:
             if techs & set(prefixes) or any(k in blob for k in keywords):
                 cats[cat].append(f)
     return cats
+
+
+def transfer_findings(result, outcomes: set[str]) -> list[Finding]:
+    """Confirmed findings whose verified citations support an assessment with ``outcomes``."""
+    cited = {c for a in result.transfer_assessments if a.outcome in outcomes for c in a.citations}
+    return [f for f in result.confirmed_findings if any(c.id in cited for c in f.citations)]
+
+
+def result_categories(result) -> OrderedDict[str, list[Finding]]:
+    """Categories shared by Q10, recommendations and persona output.
+
+    On pilot runs exfiltration comes only from the audited transfer assessment, never from
+    finding keywords, so every consumer reports the same answer.
+    """
+    cats = categorize(result.confirmed_findings)
+    if getattr(result, "transfer", None) is not None:
+        cats["exfiltration"] = transfer_findings(result, {"confirmed exfiltration"})
+    return cats
+
+
+def _transfer_answer(result) -> tuple[str, Confidence, list[Finding], str]:
+    """Question 10 from the audited assessment, with citations and unresolved facts."""
+    assessments = result.transfer_assessments
+    by = {o: [a for a in assessments if a.outcome == o] for o in (
+        "confirmed exfiltration", "suspicious", "authorized", "inconclusive"
+    )}  # fmt: skip
+    if by["confirmed exfiltration"]:
+        ids = ", ".join(a.transfer_id for a in by["confirmed exfiltration"])
+        answer = f"Yes — unauthorized disclosure is confirmed for transfer {ids}."
+        conf = Confidence.HIGH
+        support = transfer_findings(result, {"confirmed exfiltration"})
+    elif by["suspicious"]:
+        ids = ", ".join(a.transfer_id for a in by["suspicious"])
+        answer = f"Not confirmed — attempted unauthorized delivery observed ({ids}); "
+        answer += "completion is not established."
+        conf = Confidence.MEDIUM
+        support = transfer_findings(result, {"suspicious"})
+    elif assessments and all(a.outcome == "authorized" for a in assessments):
+        answer = "No — every observed transfer is authorized by an applicable approval."
+        conf = Confidence.MEDIUM
+        support = transfer_findings(result, {"authorized"})
+    elif assessments:
+        answer = "Unresolved — no unauthorized disclosure is established; see open facts below."
+        conf = Confidence.LOW
+        support = []
+    else:
+        answer = "No transfer of data off the host was observed in audited evidence."
+        conf = Confidence.LOW
+        support = []
+    lines = ["Transfer assessment (audited; each transfer decided separately):"]
+    for a in assessments:
+        lines.append(
+            f"- **{a.transfer_id} — {a.outcome}** ({a.rule}). Direction {a.direction}, "
+            f"completion {a.completion}, authorization {a.authorization}."
+        )
+        if a.citations:
+            lines.append(f"  - Citations: {', '.join(f'`{c}`' for c in a.citations[:6])}")
+        for q in a.quotes[:3]:
+            lines.append(f"  - > {q}")
+        for q in a.open_questions:
+            lines.append(f"  - Unresolved: {q}")
+        if a.review:
+            lines.append("  - Flagged for analyst review.")
+    decision = result.transfer.decision if result.transfer else {}
+    if asg := decision.get("assignment"):
+        lines.append(
+            f"- Follow-up lookup: transfer {asg['transfer_id']} → source {asg['source_id']} "
+            f"({asg['role']} role, status {asg['status']})."
+        )
+    deferred = [p for p in decision.get("proposals", []) if p.get("status") == "deferred"]
+    for p in deferred:
+        lines.append(f"- Deferred lookup for {p['transfer_id']}: {p['missing_fact']}")
+    if (stop := decision.get("stop")) and stop.get("reason") in (
+        "invalid",
+        "failed",
+        "unavailable",
+    ):
+        lines.append(f"- No follow-up ran: {stop['reason']} ({stop.get('detail', '')}).")
+    if not assessments:
+        lines.append("- Local staging, inbound copies and internal moves are not disclosures.")
+    return answer, conf, support, "\n".join(lines)
 
 
 def _max_conf(findings: list[Finding]) -> Confidence:
@@ -262,7 +343,7 @@ def _q(
 
 def build_compromise_answers(result) -> str:
     confirmed = result.confirmed_findings
-    cats = categorize(confirmed)
+    cats = result_categories(result)
     expert = result.expert
     users = _usernames(result, confirmed)
     out = [
@@ -387,20 +468,24 @@ def build_compromise_answers(result) -> str:
         af,
     )
 
-    # 10 exfil
+    # 10 exfil — pilot runs answer from the audited transfer assessment.
     ex = cats["exfiltration"]
-    add(
-        MANDATORY_IR_QUESTIONS[9][1],
-        (
-            "Yes — data exfiltration is indicated: "
-            + "; ".join(sorted({f.title for f in ex}))
-            + "."
-            if ex
-            else "No data exfiltration confirmed."
-        ),
-        _max_conf(ex) if ex else Confidence.LOW,
-        ex,
-    )
+    if getattr(result, "transfer", None) is not None:
+        answer, conf, support, extra = _transfer_answer(result)
+        add(MANDATORY_IR_QUESTIONS[9][1], answer, conf, support, extra=extra)
+    else:
+        add(
+            MANDATORY_IR_QUESTIONS[9][1],
+            (
+                "Yes — data exfiltration is indicated: "
+                + "; ".join(sorted({f.title for f in ex}))
+                + "."
+                if ex
+                else "No data exfiltration confirmed."
+            ),
+            _max_conf(ex) if ex else Confidence.LOW,
+            ex,
+        )
 
     # 11 malware
     mal_iocs = [
@@ -487,14 +572,38 @@ _REC_BY_CATEGORY = {
 }
 
 
+def _transfer_recommendations(result) -> list[str]:
+    """Transfer actions from the same audited assessment Q10 uses."""
+    if getattr(result, "transfer", None) is None:
+        return []
+    recs = []
+    for a in result.transfer_assessments:
+        if a.outcome == "suspicious":
+            recs.append(
+                f"- **Transfer {a.transfer_id}:** attempted unauthorized delivery; block the "
+                "recipient and confirm no later attempt completed."
+            )
+        elif a.review:
+            recs.append(
+                f"- **Transfer {a.transfer_id}:** records conflict; an analyst must resolve the "
+                "disputed fact before any disclosure decision."
+            )
+        elif a.outcome == "inconclusive" and a.direction == "outbound":
+            qs = "; ".join(a.open_questions) or "missing facts"
+            recs.append(f"- **Transfer {a.transfer_id}:** unresolved ({qs}). Collect the record.")
+    return recs
+
+
 def build_recommendations(result) -> str:
-    cats = categorize(result.confirmed_findings)
+    cats = result_categories(result)
     out = ["# Recommendations\n", "## Immediate containment & recovery\n"]
     present = [c for c in cats if cats[c]]
     for c in present:
         if c in _REC_BY_CATEGORY:
             out.append(f"- **{c.replace('_', ' ').title()}:** {_REC_BY_CATEGORY[c]}")
-    if not any(c in _REC_BY_CATEGORY for c in present):
+    transfer_recs = _transfer_recommendations(result)
+    out += transfer_recs
+    if not any(c in _REC_BY_CATEGORY for c in present) and not transfer_recs:
         out.append("- No category-specific actions; preserve evidence and continue triage.")
     out.append("\n## Hardening (general)\n")
     out += [

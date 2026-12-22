@@ -85,7 +85,10 @@ def _audit_one(ask: Ask, finding: Finding) -> Verdict:
         )
 
     # A finding that cites no evidence cannot be substantiated — fail closed.
-    if not finding.source_tool_output.strip():
+    evidence = finding.source_tool_output
+    if finding.citations:
+        evidence = "\n".join(f"[{c.id}] {c.quote}" for c in finding.citations if c.verified)
+    if not evidence.strip():
         return Verdict(
             supported=False,
             risk=HallucinationRisk.MODERATE,
@@ -97,8 +100,15 @@ def _audit_one(ask: Ask, finding: Finding) -> Verdict:
         f"CLAIM (title): {finding.title}\n"
         f"CLAIM (description): {finding.description}\n"
         f"CLAIM (confidence asserted): {finding.confidence}\n\n"
-        f"TOOL OUTPUT CITED:\n```\n{finding.source_tool_output}\n```\n"
+        f"TOOL OUTPUT CITED:\n```\n{evidence}\n```\n"
     )
+    roles = [p for p in finding.proposed_fields if p.state == "candidate"]
+    if roles:
+        # Python already checked each value occurs in a verified span; the auditor judges
+        # the relationship (e.g. whether this account sent or received the file).
+        prompt += "\nFIELD ROLES CLAIMED (reject the claim if any role is wrong):\n" + "\n".join(
+            f"- {p.name} = {p.value} from {p.citation_ids}" for p in roles
+        )
     text = ask(_AUDIT_SYSTEM, prompt)
     data = _extract_json(text)
     if "supported" not in data:

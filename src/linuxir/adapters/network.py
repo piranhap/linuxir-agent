@@ -7,7 +7,8 @@ the accuracy report calls out). All shell out through :func:`run_binary`.
 
 from __future__ import annotations
 
-from .base import run_binary, summarize
+from .base import EvidenceResult, run_binary, summarize
+from .direction import Networks, direction
 
 # A small bundled sample of known Tor exit prefixes — enough to demonstrate the check.
 # 185.220.101.0/24 is a well-known Tor exit block (the fixture's attacker IP lives here).
@@ -84,30 +85,96 @@ def extract_http(pcap: str) -> str:
     return summarize(run_binary(argv, timeout=300))
 
 
-def detect_exfil(pcap: str, top_n: int = 10, flag_bytes: int = 1_000_000) -> str:
-    """Sum outbound bytes per destination IP; rank and flag large transfers (exfil)."""
-    argv = ["tshark", "-r", pcap, "-T", "fields", "-e", "ip.dst", "-e", "ip.len"]
+_MAX_FRAMES_PER_RECORD = 20
+
+
+def exfil_result(
+    pcap: str, top_n: int = 10, flag_bytes: int = 1_000_000, *, networks: Networks = ()
+) -> EvidenceResult:
+    """Rank IPv4 packet bytes by destination and independently established direction.
+
+    Each ranked row carries per-record provenance (contributing frame numbers and senders)
+    and the result reports parsed and skipped packet counts as coverage.
+    """
+    argv = [
+        "tshark", "-r", pcap, "-T", "fields",
+        "-e", "frame.number", "-e", "ip.src", "-e", "ip.dst", "-e", "ip.len",
+    ]  # fmt: skip
     res = run_binary(argv, timeout=300)
-    if not res.get("available") or res.get("timed_out"):
-        return summarize(res)
-    totals: dict[str, int] = {}
+    if not res.get("available"):
+        return EvidenceResult("unavailable", pcap, diagnostics=summarize(res))
+    if res.get("timed_out") or res.get("returncode"):
+        return EvidenceResult("error", pcap, diagnostics=summarize(res))
+    totals: dict[tuple[str, str], int] = {}
+    frames: dict[tuple[str, str], list[str]] = {}
+    counts: dict[tuple[str, str], int] = {}
+    senders: dict[tuple[str, str], set[str]] = {}
+    parsed = skipped = 0
     for line in (res.get("stdout") or "").splitlines():
         parts = line.split("\t")
-        if len(parts) < 2 or not parts[0]:
+        if len(parts) == 2:
+            parts = ["", "", *parts]  # Destination-only output: no sender, no frame.
+        elif len(parts) == 3:
+            parts = ["", *parts]
+        if len(parts) != 4:
+            skipped += 1
             continue
-        try:
-            totals[parts[0]] = totals.get(parts[0], 0) + int(parts[1] or 0)
-        except ValueError:
+        frame, src, dst, length = parts
+        if not dst or not length.isdecimal():
+            skipped += 1
             continue
+        parsed += 1
+        key = (direction(src, dst, networks), dst)
+        totals[key] = totals.get(key, 0) + int(length)
+        counts[key] = counts.get(key, 0) + 1
+        if src:
+            senders.setdefault(key, set()).add(src)
+        if frame.isdecimal() and len(frames.setdefault(key, [])) < _MAX_FRAMES_PER_RECORD:
+            frames[key].append(frame)
+    coverage = f"{parsed} IPv4 packets parsed, {skipped} lines skipped"
     if not totals:
-        return "[no IP traffic with lengths found in capture]"
-    ranked = sorted(totals.items(), key=lambda kv: -kv[1])[:top_n]
+        return EvidenceResult(
+            "success",
+            pcap,
+            diagnostics="[no IP traffic with lengths found in capture]",
+            coverage=coverage,
+        )
+    ranked = sorted(totals.items(), key=lambda kv: (-kv[1], kv[0]))[:top_n]
     rows = [
-        f"  {ip}: {nbytes:,} bytes"
-        + ("   [LARGE OUTBOUND — possible exfil]" if nbytes >= flag_bytes else "")
-        for ip, nbytes in ranked
+        f"  {flow} {ip}: {nbytes:,} bytes" + ("   [LARGE]" if nbytes >= flag_bytes else "")
+        for (flow, ip), nbytes in ranked
     ]
-    return f"[outbound bytes per destination (top {len(ranked)})]\n" + "\n".join(rows)
+    records = tuple(
+        {
+            "locator": f"{pcap}#frames={','.join(frames.get(key, [])) or 'unnumbered'}",
+            "row": rows[i].strip(),
+            "direction": key[0],
+            "destination": key[1],
+            "senders": ",".join(sorted(senders.get(key, set()))),
+            "bytes": str(nbytes),
+            "packets": str(counts[key]),
+            "unit": "IPv4 total length including headers and retransmissions",
+        }
+        for i, (key, nbytes) in enumerate(ranked)
+    )
+    text = f"[IPv4 packet bytes per destination and direction (top {len(ranked)})]\n" + "\n".join(
+        rows
+    )
+    return EvidenceResult(
+        "partial" if skipped else "success",
+        pcap,
+        evidence_text=text,
+        truncated=len(totals) > len(ranked),
+        coverage=coverage,
+        records=records,
+    )
+
+
+def detect_exfil(
+    pcap: str, top_n: int = 10, flag_bytes: int = 1_000_000, *, networks: Networks = ()
+) -> str:
+    """Text rendering of :func:`exfil_result` for existing callers."""
+    return exfil_result(pcap, top_n, flag_bytes, networks=networks).render()
 
 
 def extract_credentials(pcap: str) -> str:
