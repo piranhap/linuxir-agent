@@ -311,7 +311,7 @@ def test_reads_precede_submission_and_audit_precedes_reporting(tmp_path):
     done = next(i for i, e in enumerate(events) if e.get("kind") == "transfer_pilot_done")
     assert any(sub < i < done for i in audited)  # follow-up finding audited before report
     run_dir = next((case.workspace / "runs").iterdir())
-    from linuxir.agents.transfers import read_events
+    from linuxir.agents.run_ledger import read_events
 
     states = [e["state"] for e in read_events(run_dir)]
     assert states == [

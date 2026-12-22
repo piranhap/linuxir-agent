@@ -53,12 +53,14 @@ def test_missing_time_zone_stays_unresolved():
     assert obs.value("timestamp") is None
 
 
-def test_ambiguous_endpoints_become_conflicting():
-    [obs] = extract_observations(
+def test_separate_citations_stay_separate_observations():
+    # Each cited line is its own observation; transfer grouping downstream decides
+    # whether the records describe the same occurrence.
+    obs = extract_observations(
         _finding(_cit("C1", "recipient=a.example"), _cit("C2", "recipient=b.example"))
     )
-    assert obs.value("recipient") is None
-    assert obs.values("recipient", state="conflicting") == {"a.example", "b.example"}
+    assert [o.value("recipient") for o in obs] == ["a.example", "b.example"]
+    assert all(o.values("recipient", state="conflicting") == set() for o in obs)
 
 
 def test_unverified_citations_contribute_nothing():

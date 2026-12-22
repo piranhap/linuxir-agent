@@ -104,11 +104,17 @@ def focus_row(f: dict) -> str:
 
 _FLOW_TITLE = "Large outbound transfer to {dst} — possible exfil"
 APPROVAL = (
-    "2026-12-17T09:00:00Z approval=granted user=svc recipient={dst} data=/srv/db.tar "
+    "2026-12-18T02:00:00Z session=C1 approval=granted user=svc recipient={dst} data=/srv/db.tar "
     "action=upload ticket=CHG-1"
 )
-DENIAL = "2026-12-17T09:00:00Z decision=denied recipient={dst} data=/srv/db.tar ticket=SEC-9"
-SCHEDULER = "2026-12-18T02:00:00Z host=web01 session={uid} job=J7 src={src} dst={dst} {extra}"
+DENIAL = (
+    "2026-12-18T02:00:00Z session=C1 user=svc action=upload decision=denied "
+    "recipient={dst} data=/srv/db.tar ticket=SEC-9"
+)
+SCHEDULER = (
+    "2026-12-18T02:00:00Z host=web01 user=svc action=upload session={uid} job=J7 "
+    "src={src} dst={dst} {extra}"
+)
 
 
 def _flow_read(*flows: dict) -> list[Read]:
@@ -184,10 +190,11 @@ def scenario_library() -> list[Scenario]:
                     "recipient_account=drop-77 object=/srv/db.tar status=received\n"
                 ),
                 "var/log/ti-control.log": (
-                    "2026-12-18T01:00:00Z recipient_account=drop-77 controller=attacker "
-                    "basis=CASE-7\n"
+                    "2026-12-18T02:00:44Z session=C1 recipient=203.0.113.9 "
+                    "recipient_account=drop-77 controller=attacker basis=CASE-7\n"
                 ),
             },
+            authority=("var/log/ti-control.log",),
             reads={
                 "network": _flow_read(f1),
                 "log": [
@@ -207,8 +214,8 @@ def scenario_library() -> list[Scenario]:
                         "var/log/ti-control.log",
                         [
                             (
-                                "2026-12-18T01:00:00Z recipient_account=drop-77 "
-                                "controller=attacker basis=CASE-7",
+                                "2026-12-18T02:00:44Z session=C1 recipient=203.0.113.9 "
+                                "recipient_account=drop-77 controller=attacker basis=CASE-7",
                                 "Attacker controls drop-77",
                             )
                         ],
@@ -329,10 +336,11 @@ def scenario_library() -> list[Scenario]:
                 "var/log/receipt.log": (
                     "2026-12-18T02:01:10Z session=C2 recipient=198.51.100.7 "
                     "recipient_account=drop-77 object=/srv/hr.csv status=received\n"
-                    "2026-12-18T01:00:00Z recipient_account=drop-77 controller=attacker\n"
+                    "2026-12-18T02:01:10Z session=C2 recipient=198.51.100.7 "
+                    "recipient_account=drop-77 controller=attacker\n"
                 ),
             },
-            authority=("authority/approvals.log",),
+            authority=("authority/approvals.log", "var/log/receipt.log"),
             reads={
                 "network": _flow_read(f1, flow("C2", dst="198.51.100.7")),
                 "log": [
@@ -352,8 +360,8 @@ def scenario_library() -> list[Scenario]:
                                 "Receipt by drop-77",
                             ),
                             (
-                                "2026-12-18T01:00:00Z recipient_account=drop-77 "
-                                "controller=attacker",
+                                "2026-12-18T02:01:10Z session=C2 recipient=198.51.100.7 "
+                                "recipient_account=drop-77 controller=attacker",
                                 "Attacker controls drop-77",
                             ),
                         ],
@@ -506,7 +514,7 @@ class ScriptedModel:
                     "transfer_id": t["transfer_id"],
                     "observation_ids": t["observation_ids"][:1],
                     "explanations": ["Scheduled backup", "Unauthorized copy"],
-                    "missing_fact": "Did the job complete for an approved recipient?",
+                    "missing_fact": t["open_questions"][0],
                     "source_id": src,
                 }
             ]

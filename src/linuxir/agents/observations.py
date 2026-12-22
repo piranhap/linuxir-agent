@@ -425,58 +425,53 @@ def extract_observations(
     reads: dict[str, ReadRecord] | None = None,
     counter: list[int] | None = None,
 ) -> list[Observation]:
-    """Map one audited finding's verified citations to a single observation.
-
-    Unverified citations contribute nothing. A field that receives two different values
-    within the finding is marked conflicting with both values retained.
-    """
+    """Keep unrelated records separate until transfer grouping verifies a link."""
     reads = reads or {}
     counter = counter if counter is not None else [0]
-    verified = [c for c in finding.citations if c.verified]
-    if not verified:
-        return []
-    raw: list[ObservedField] = []
-
-    def new_id() -> str:
-        counter[0] += 1
-        return f"K{counter[0]}"
-
-    for c in verified:
-        seen_here: set[tuple[str, str]] = set()
-        for name, value in _adapter_fields(c, reads):
-            if (name, value) not in seen_here:
-                seen_here.add((name, value))
-                raw.append(ObservedField(new_id(), name, value, [c.id], "adapter", "verified"))
-        for name, value, method, original in parse_span(c.quote):
-            if (name, value) in seen_here:
+    observations = []
+    for citation in finding.citations:
+        if not citation.verified:
+            continue
+        for line in citation.quote.splitlines():
+            if not line.strip():
                 continue
-            seen_here.add((name, value))
-            state = "unknown" if method == "unresolved" else "verified"
-            raw.append(ObservedField(new_id(), name, value, [c.id], "parsed", state, original))
-    for pf in finding.proposed_fields:
-        if pf.state == "verified":
-            raw.append(
-                ObservedField(
-                    new_id(),
-                    pf.name,
-                    pf.value,
-                    list(pf.citation_ids),
-                    "model_candidate",
-                    "verified",
+            span = citation.model_copy(update={"quote": line})
+            fields = []
+
+            def add(name, value, method, original="", _fields=fields, _citation_id=citation.id):
+                counter[0] += 1
+                state = "unknown" if method == "unresolved" else "verified"
+                _fields.append(
+                    ObservedField(
+                        f"K{counter[0]}", name, value, [_citation_id], method, state, original
+                    )
+                )
+
+            for name, value in _adapter_fields(span, reads):
+                add(name, value, "adapter")
+            for name, value, method, original in parse_span(line):
+                if name != "direction":
+                    add(name, value, method, original)
+            for pf in finding.proposed_fields:
+                if (
+                    pf.state == "verified"
+                    and pf.name != "direction"
+                    and citation.id in pf.citation_ids
+                    and pf.value in line
+                ):
+                    add(pf.name, pf.value, "model_candidate")
+            counter[0] += 1
+            observations.append(
+                Observation(
+                    id=f"O{counter[0]}",
+                    finding_id=finding.tool_call_id or finding.id,
+                    citation_ids=[citation.id],
+                    fields=_merge(fields),
+                    agent=finding.agent,
+                    audited=finding.audited and finding.confirmed,
                 )
             )
-    fields = _merge(raw)
-    counter[0] += 1
-    return [
-        Observation(
-            id=f"O{counter[0]}",
-            finding_id=finding.tool_call_id or finding.id,
-            citation_ids=[c.id for c in verified],
-            fields=fields,
-            agent=finding.agent,
-            audited=finding.audited and finding.confirmed,
-        )
-    ]
+    return observations
 
 
 def _merge(raw: list[ObservedField]) -> list[ObservedField]:
